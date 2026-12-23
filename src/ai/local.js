@@ -13,7 +13,8 @@ const without = (counts, ...kinds) => {
 };
 
 export const shantenText = (s) => (s < 0 ? '已胡' : s === 0 ? '听牌' : `${'零一二三四五六七八'[s]}向听`);
-export const riskText = (r) => (r < 1 ? '安全' : r < 3 ? '低' : r < 7 ? '中' : '高');
+/** 打出后的预期损失（分）换成文字 */
+export const riskText = (r) => `风险${r < 1 ? '很低' : r < 3 ? '低' : r < 7 ? '中' : '高'}`;
 
 /** 评估当前所有可打的牌，按综合得分从高到低 */
 export function rankDiscards(view, style, ctx = buildContext(view), melds = ctx.melds, hand = ctx.hand) {
@@ -136,8 +137,8 @@ export function decideClaim(view, style = STYLES.balanced) {
     const route = best.route === '普通胡' || best.route === '听牌' ? '' : `，往${best.route}靠`;
     return result(best.action, `${verb[best.action.type]}${nameOf(called)}：${fan}${step}${route}`, { shanten: best.shanten, route: best.route });
   }
-  const why = best && best.shanten < stay.shanten ? '虽能快一步，但番数或安全不划算' : '不能让手牌更快';
-  return result(actions.find((a) => a.type === 'pass'), `不吃碰：${why}`, { shanten: stay.shanten, route: stay.route });
+  const why = best && best.shanten < stay.shanten ? '吃碰虽能快一步，但番数或安全不划算' : '吃碰不能让手牌更快';
+  return result(actions.find((a) => a.type === 'pass'), why, { shanten: stay.shanten, route: stay.route });
 }
 
 export const decide = (view, style) => (view.phase === 'claim' ? decideClaim : decideTurn)(view, style);

@@ -10,8 +10,8 @@ export function tenpaiChance(ctx, seat) {
   if (open === 4) return 1;
   // 系数按 scripts/simulate.mjs 的自对弈统计校准
   const t = discards.length;
-  let p = 0.32 * Math.min(1.2, t / 17) ** 1.4;
-  p = open === 3 ? p + 0.35 : p * [1, 1.3, 1.65][open];
+  let p = 0.38 * Math.min(1.2, t / 17) ** 1.4;
+  p = open === 3 ? p + 0.35 : p * [1, 1.35, 1.7][open];
   const recent = discards.slice(-3);
   if (t >= 6 && recent.length === 3 && recent.every((d) => d.fromDraw)) p *= 1.25;
   return Math.min(p, 0.92);

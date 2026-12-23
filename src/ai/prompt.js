@@ -41,7 +41,7 @@ export function analysedActions(view, style) {
       if (seen.has(kind)) continue;
       seen.add(kind);
       const d = discards.find((x) => x.kind === kind);
-      note = `${shantenText(d.shanten)}，进张 ${d.count}，路线 ${d.route}，点炮风险${riskText(risk[kind])}`;
+      note = `${shantenText(d.shanten)}，进张 ${d.count}，路线 ${d.route}，点炮${riskText(risk[kind])}`;
       const own = view.hand.filter((id) => kindOf(id) === kind);
       out.push({ action: { type: 'discard', tile: own.includes(view.drawn) ? view.drawn : own[0] }, note, score: d.score });
       continue;

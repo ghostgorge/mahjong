@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雀思麻将</title>
+<meta name="claude:search" content="四人麻将网页游戏，一人对三个电脑对手。可以吃、碰、杠、胡，按番种算分，对手有均衡、速攻、做牌、防守四种牌风。出牌时有提示和听牌分析，也能让电脑托管，并附一份麻将玩法与思路。酒红色桌布，象牙色牌面。">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@400;600;800&family=Noto+Serif+SC:wght@900&display=swap">
+<link rel="stylesheet" href="src/ui/styles.css">
+</head>
+<body>
+<header>
+  <h1>雀思麻将</h1>
+  <p id="info"></p>
+  <nav>
+    <button id="open-book" type="button">玩法与思路</button>
+    <button id="open-setup" type="button">新对局</button>
+  </nav>
+</header>
+
+<main>
+  <div id="table">
+    <section id="seat-3" class="seat side" aria-label="上家"></section>
+    <section id="seat-2" class="seat top" aria-label="对家"></section>
+    <section id="seat-1" class="seat side" aria-label="下家"></section>
+    <div id="ponds" aria-label="牌河"></div>
+    <section id="me" aria-label="你的手牌">
+      <div id="bar"></div>
+      <div id="hand"></div>
+      <p id="tip" aria-live="polite"></p>
+      <div id="switches">
+        <label><input type="checkbox" id="sw-hint"><span>提示</span></label>
+        <label><input type="checkbox" id="sw-auto"><span>托管</span></label>
+        <label><input type="checkbox" id="sw-open"><span>明牌</span></label>
+        <label><input type="checkbox" id="sw-sound"><span>声音</span></label>
+        <label class="pick"><span>速度</span><select id="speed"><option value="slow">慢</option><option value="mid">中</option><option value="fast">快</option></select></label>
+      </div>
+    </section>
+    <div id="banner" aria-hidden="true"></div>
+  </div>
+  <aside id="mind"></aside>
+</main>
+
+<dialog id="result" aria-label="本局结果"></dialog>
+
+<dialog id="setup" aria-labelledby="setup-title">
+  <form method="dialog">
+    <h2 id="setup-title">新对局</h2>
+    <label>打几圈<select id="set-circles"><option value="1">一圈（约 4 至 6 局）</option><option value="2">两圈</option><option value="4">四圈</option></select></label>
+    <label>下家牌风<select id="set-style-1"></select></label>
+    <label>对家牌风<select id="set-style-2"></select></label>
+    <label>上家牌风<select id="set-style-3"></select></label>
+    <label>对手由谁控制<select id="set-brain"><option value="local">本地 AI（离线可用）</option><option value="llm">大模型</option></select></label>
+    <p id="brain-note"></p>
+    <div class="row">
+      <button type="button" id="setup-cancel">取消</button>
+      <button type="submit" id="setup-go" class="main">开局</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="book" aria-label="玩法与思路">
+  <div class="book-head">
+    <nav id="book-nav" class="scroll"></nav>
+    <button type="button" id="book-close">关闭</button>
+  </div>
+  <article id="book-body"></article>
+</dialog>
+
+<p id="boot-error" hidden></p>
+<script>
+if (location.protocol === 'file:') {
+  const p = document.getElementById('boot-error');
+  p.hidden = false;
+  p.textContent = '浏览器不允许直接双击打开的网页加载程序模块。请在项目目录运行 npm start，再访问 http://localhost:5173。';
+}
+</script>
+<script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
