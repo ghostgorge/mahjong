@@ -1,0 +1,14 @@
+{
+  "name": "mahjong",
+  "version": "1.0.0",
+  "private": true,
+  "description": "四人麻将：人机对局，AI 按 docs/playbook.md 的思路打牌",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.js",
+    "sim": "node scripts/simulate.mjs",
+    "build": "node scripts/build.mjs"
+  }
+}
