@@ -26,7 +26,7 @@
 npm start          # 打开 http://localhost:5173
 ```
 
-网页部分是纯静态文件，也可以放到任何静态托管上（没有大模型玩家）。用 https 访问时会缓存文件，断网也能玩，还能添加到手机桌面。直接双击 `index.html` 打不开，因为浏览器禁止本地文件加载程序模块。
+网页部分是纯静态文件，也可以放到任何静态托管上（没有大模型玩家）。用 GitHub Pages 时，在仓库 Settings → Pages 里选 Deploy from a branch、`master`、`/ (root)`；根目录的 `.nojekyll` 要留着，否则游戏里读不到 `docs/`。用 https 访问时会缓存文件，断网也能玩，还能添加到手机桌面。直接双击 `index.html` 打不开，因为浏览器禁止本地文件加载程序模块。
 
 ### 开启大模型玩家
 
