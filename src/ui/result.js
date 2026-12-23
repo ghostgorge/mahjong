@@ -50,9 +50,10 @@ export function showRoundResult({ match, names, cast, log, me, onNext, onHome })
       head += `<ul class="settle">${lines.join('')}</ul>`;
     }
     if (!head) head = '<p class="sub">牌墙摸完，没有人胡。</p>';
-  } else head = `<p class="sub">牌墙摸完，无人胡牌${r.kong.some(Boolean) ? '，只结算杠分' : ''}。</p>`;
+  } else head = `<p class="sub">牌墙摸完，无人胡牌。</p>`;
 
   const seats = match.scores.map((_, s) => s);
+  if (r.kong.some(Boolean)) head += `<p class="note">杠分：${seats.filter((s) => r.kong[s]).map((s) => `${label(s)} ${r.kong[s] > 0 ? '+' : ''}${r.kong[s]}`).join('，')}</p>`;
   const order = match.over ? seats.slice().sort((a, b) => match.scores[b] - match.scores[a]) : seats;
   const rows = order.map((s, i) => {
     const seat = round.seats[s];

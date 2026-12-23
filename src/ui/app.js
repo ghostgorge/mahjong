@@ -4,7 +4,7 @@ import { installFaces } from './tileface.js';
 import { THEMES, MODE_THEME, applyTheme } from './themes.js';
 import { playMusic, setAudio, unlockAudio } from './audio.js';
 import { adopt, prefs, savePrefs, snapshot } from './store.js';
-import { closeSheets, icon } from './kit.js';
+import { closeSheets, icon, toast } from './kit.js';
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
 import { createSolo } from './solo.js';
@@ -23,6 +23,7 @@ const app = {
 
   /** 切换页面 */
   go(name, params = {}) {
+    if (name === 'solo' && !app.stage) { toast('这台设备打不开 3D 画面，请开启硬件加速或换个浏览器'); return; }
     closeSheets();
     if (current) { current.close(); current.el.remove(); }
     current = screens[name];
@@ -79,6 +80,7 @@ async function boot(carried) {
     const { Stage } = await import('../stage/stage.js');
     app.stage = await Stage.create(app.canvas);
     app.stage.setQuality(prefs.quality);
+    if (location.hostname === 'localhost') window.__stage = app.stage; // 端到端测试要用它换算点击位置
   } catch (e) {
     console.warn('3D 画面不可用', e);
     document.body.classList.add('flat');

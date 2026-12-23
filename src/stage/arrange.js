@@ -83,7 +83,7 @@ function wideTable(round, { reveal }) {
   // 左右两家：手牌沿桌边，副露接在后面
   for (const [s, side, ry] of [[left, -1, Math.PI / 2], [right, 1, -Math.PI / 2]]) {
     const len = s.hand.length * 1.02 + s.melds.length * 3.3;
-    const start = -len / 2 + 0.35;
+    const start = -len / 2 - 0.3; // 桌面中心略偏远端
     tiles.push(...handTiles(s, reveal, (i, gap, pose) => ({
       x: side * (sideX + (pose === 'stand' ? 0.2 : 0)),
       z: start + 0.51 + i * 1.02 + gap,

@@ -197,7 +197,6 @@ export function createSolo(app) {
     $('.info').innerHTML = `<b>${MODES[game.mode].name}</b><span>${tag}</span>`;
     app.canvas.setAttribute('aria-label', `${MODES[game.mode].name}牌面。方向键移动，回车选择。`);
     const { stage } = app;
-    if (!stage) { toast('这台设备打不开 3D 画面，请换个浏览器或开启硬件加速'); return; }
     stage.clearProps();
     stage.setTiles([], { instant: true });
     const tilt = kind().setup();
@@ -228,7 +227,7 @@ export function createSolo(app) {
   }
 
   function draw({ leave = false } = {}) {
-    app.stage?.setTiles(kind().tiles(), { leave });
+    app.stage.setTiles(kind().tiles(), { leave });
     hud();
   }
 
@@ -241,7 +240,7 @@ export function createSolo(app) {
   /** 消掉之后：声音、碎片、存档、看是否过关 */
   function matched(spots) {
     play('match', game.combo ?? Math.min(10, Math.floor((game.gone?.length ?? 0) % 8)));
-    for (const s of spots) app.stage?.sparkle(s, { count: 12 });
+    for (const s of spots) app.stage.sparkle(s, { count: 12 });
     draw({ leave: true });
     save();
     if (game.won) finish(true);
@@ -250,6 +249,7 @@ export function createSolo(app) {
   function stuck() {
     sheet({
       title: '没有能消的了',
+      cls: 'low',
       body: '<p>剩下的牌里没有露在外面的对子。可以撤回几步换一种拆法，也可以洗牌。洗牌后一定有解。</p><div class="row"><button type="button" data-do="undo">撤回一步</button><button type="button" class="main" data-do="shuffle">洗牌</button></div>',
       on: { undo: (_, d) => { d.close(); useTool('undo'); }, shuffle: (_, d) => { d.close(); useTool('shuffle'); } },
     });
@@ -279,7 +279,7 @@ export function createSolo(app) {
     if (won) {
       better = recordSolo(stats, { mode, level, stars: game.stars, seconds: Math.round(game.seconds ?? 0), score: game.score, daily });
       saveStats();
-      for (let i = 0; i < 5; i++) setTimeout(() => app.stage?.sparkle({ x: (i - 2) * 1.8, y: 1, z: 0 }, { colors: ['#ffd45e', '#ff8fab', '#7ff5e2', '#fff'], count: 34, speed: 6, up: 11, size: 0.3, life: 1.5 }), i * 120);
+      for (let i = 0; i < 5; i++) setTimeout(() => app.stage.sparkle({ x: (i - 2) * 1.8, y: 1, z: 0 }, { colors: ['#ffd45e', '#ff8fab', '#7ff5e2', '#fff'], count: 34, speed: 6, up: 11, size: 0.3, life: 1.5 }), i * 120);
     }
     save();
     play(won ? 'win' : 'lose');
@@ -335,7 +335,7 @@ export function createSolo(app) {
   }
 
   function onKey(e) {
-    if (document.querySelector('dialog[open]') || over || !app.stage || e.target.closest?.('button')) return;
+    if (document.querySelector('dialog[open]') || over || e.target.closest?.('button')) return;
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (dir) { e.preventDefault(); move(...dir); } else if ((e.key === 'Enter' || e.key === ' ') && cursor !== null) {
       e.preventDefault();
@@ -363,8 +363,8 @@ export function createSolo(app) {
     el,
     open({ mode, level = 0, daily = null, resume = false }) {
       app.applyAudio();
-      app.stage?.mark(null);
-      if (app.stage) app.stage.onPick = (id) => { if (!over && !document.querySelector('dialog[open]')) { cursor = null; kind().pick(id); } };
+      app.stage.mark(null);
+      app.stage.onPick = (id) => { if (!over && !document.querySelector('dialog[open]')) { cursor = null; kind().pick(id); } };
       app.canvas.tabIndex = 0;
       app.canvas.setAttribute('role', 'application');
       document.addEventListener('keydown', onKey);
@@ -372,7 +372,7 @@ export function createSolo(app) {
       if (resume && saves[mode]?.game) try { next = RESTORE[mode].restore(JSON.parse(JSON.stringify(saves[mode].game))); } catch { next = null; }
       begin(next ?? fresh(mode, level, daily));
     },
-    resize() { if (app.stage) layout(); },
+    resize() { layout(); },
     refresh() { if (game) hud(); },
     close() {
       clearInterval(timer);

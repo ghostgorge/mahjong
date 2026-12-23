@@ -383,14 +383,18 @@ export class Stage {
   writeTiles(now) {
     const { kinds, tints } = this.mesh.userData;
     let moving = false;
+    let landed = false; // 刚停下或刚消失，影子还要再画一次
     let i = 0;
     this.order.length = 0;
     const c = this.tintColor ??= new THREE.Color();
     for (const [key, tile] of this.tiles) {
       if (i >= CAPACITY) break;
-      if (tile.dead && now >= tile.t0 + tile.dur) { this.tiles.delete(key); continue; }
+      if (tile.dead && now >= tile.t0 + tile.dur) { this.tiles.delete(key); landed = true; continue; }
       const { p, q, s } = this.poseAt(tile, now);
-      if (tile.dur && now < tile.t0 + tile.dur) moving = true; else tile.dur = 0;
+      if (tile.dur) {
+        if (now < tile.t0 + tile.dur) moving = true;
+        else { tile.dur = 0; landed = true; }
+      }
       this.mesh.setMatrixAt(i, matrix.compose(p, q, tmp.setScalar(s)));
       kinds.setX(i, tile.spec.kind ?? -1);
       const [hex, a] = tile.spec.tint ?? ['#000', 0];
@@ -401,7 +405,7 @@ export class Stage {
     }
     this.mesh.count = i;
     this.mesh.instanceMatrix.needsUpdate = kinds.needsUpdate = tints.needsUpdate = true;
-    if (moving) this.renderer.shadowMap.needsUpdate = true;
+    if (moving || landed) this.renderer.shadowMap.needsUpdate = true;
     return moving;
   }
 

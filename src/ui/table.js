@@ -39,6 +39,7 @@ export function createTable(app) {
       <button type="button" class="round" data-do="settings" aria-label="设置" title="设置">${icon('gear')}</button>
     </header>
     <div class="seats"></div>
+    ${app.stage ? '' : '<div class="flat"></div>'}
     <div id="banner" aria-hidden="true"></div>
     <div id="me">
       <div class="acts" role="group" aria-label="可选操作"></div>
@@ -252,6 +253,7 @@ export function createTable(app) {
   }
 
   function showResult() {
+    if (result?.open) return; // 等动画时已经点开过
     result = showRoundResult({
       match, names: names(), cast: match.scores.map((_, s) => castOf(s)), log, me: ME,
       onNext() {
@@ -425,9 +427,9 @@ export function createTable(app) {
 
   function renderStage() {
     const { stage } = app;
-    if (!stage) return;
     const { round } = match;
     const over = round.phase === 'over';
+    if (!stage) { renderFlat(over); return; }
     const a = arrangeMatch(round, { portrait: portrait(), reveal: over || prefs.open });
     layout();
     stage.setTable(a.table);
@@ -456,6 +458,13 @@ export function createTable(app) {
     const pile = last && round.seats[last.seat].discards.at(-1);
     stage.mark(!over && last && !last.rob && pile?.tile === last.tile && !pile.claimed ? a.tiles.find((t) => t.id === last.tile) : null);
     setTension(!over && round.phase !== 'exchange' && round.remaining <= 14);
+  }
+
+  /** 设备不支持 3D 时的平面牌桌：各家的副露和弃牌 */
+  function renderFlat(over) {
+    const { round } = match;
+    const show = over || prefs.open;
+    $('.flat').innerHTML = `<p>剩余 ${round.remaining} 张</p>${round.seats.map((s, i) => `<div><b>${nameOfSeat(i)}</b><div class="cards">${i !== ME && show ? s.hand.map((t) => tileHtml(kindOf(t))).join('') : ''}<div class="melds">${i === ME ? '' : s.melds.map(meldHtml).join('')}</div></div><div class="cards">${s.discards.filter((d) => !d.claimed).map((d) => tileHtml(kindOf(d.tile), { cls: d.tile === round.last?.tile ? 'last' : '' })).join('')}</div></div>`).reverse().join('')}`;
   }
 
   /** 告诉舞台哪一块没被界面挡住 */
