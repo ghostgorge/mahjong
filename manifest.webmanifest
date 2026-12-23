@@ -1,0 +1,5 @@
+{
+  "name": "雀思麻将", "short_name": "雀思麻将", "lang": "zh-CN", "start_url": "./", "display": "standalone",
+  "background_color": "#123a36", "theme_color": "#123a36", "categories": ["games"],
+  "icons": [{ "src": "src/ui/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

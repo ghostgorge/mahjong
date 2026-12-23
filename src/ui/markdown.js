@@ -1,11 +1,13 @@
-// 只支持 docs/playbook.md 用到的语法：标题、段落、列表（两层）、表格、引用、粗体、行内代码。
+// 只支持 docs/ 里两篇文档用到的语法：标题、段落、列表（两层）、表格、引用、粗体、行内代码。
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const inline = (s) => esc(s)
   .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  .replace(/\[([^\]]+)\]\([\w./-]+\)/g, '$1');
 
-export function renderMarkdown(source) {
+/** prefix 用来区分同一页里多篇文档的标题 id */
+export function renderMarkdown(source, prefix = 's') {
   const lines = source.replace(/\r/g, '').split('\n');
   const out = [];
   const headings = [];
@@ -18,7 +20,7 @@ export function renderMarkdown(source) {
     if (!line.trim()) { i++; continue; }
     const h = /^(#{1,4})\s+(.*)/.exec(line);
     if (h) {
-      const id = `s${headings.length}`;
+      const id = `${prefix}${headings.length}`;
       headings.push({ level: h[1].length, text: h[2], id });
       out.push(`<h${h[1].length} id="${id}">${inline(h[2])}</h${h[1].length}>`);
       i++;

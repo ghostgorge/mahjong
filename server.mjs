@@ -12,9 +12,10 @@ import { sameAction } from './src/engine/round.js';
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml',
+  '.css': 'text/css; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
-const PUBLIC = /^(index\.html|(src|docs)\/[\w./-]+)$/;
+const PUBLIC = /^(index\.html|sw\.js|manifest\.webmanifest|(src|docs)\/[\w./-]+)$/;
 const MAX_BODY = 64 * 1024;
 
 export function readConfig(env = process.env) {

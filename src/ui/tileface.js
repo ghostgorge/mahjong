@@ -1,5 +1,5 @@
-// 34 种牌面，全部用 SVG 画，不依赖系统是否带麻将字体。
-import { KINDS, nameOf } from '../engine/tiles.js';
+// 42 种牌面（34 种麻将牌加 8 张花牌），全部用 SVG 画，不依赖系统是否带麻将字体。
+import { ALL_FACES, KINDS, nameOf } from '../engine/tiles.js';
 
 const INK = '#1b2440';
 const RED = '#c21f30';
@@ -7,7 +7,8 @@ const GREEN = '#0f7358';
 const BLUE = '#1d4f9c';
 const PAPER = '#fbf4e4';
 
-const text = (t, y, size, fill) => `<text x="30" y="${y}" font-size="${size}" fill="${fill}" text-anchor="middle">${t}</text>`;
+export const IVORY = PAPER;
+const text = (t, y, size, fill) => ({ t, y, size, fill });
 
 const dot = (x, y, r, c) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x}" cy="${y}" r="${r * 0.66}" fill="none" stroke="${PAPER}" stroke-width="${r * 0.18}"/><circle cx="${x}" cy="${y}" r="${r * 0.26}" fill="${PAPER}"/>`;
 
@@ -49,18 +50,47 @@ const BIRD = `<g stroke-linecap="round">
 <circle cx="29" cy="20" r="9" fill="${BLUE}"/><circle cx="26.5" cy="18" r="2.3" fill="${PAPER}"/><circle cx="26.2" cy="18" r="1.1" fill="${INK}"/>
 <path d="M20 19L10 23L20 25Z" fill="${RED}"/><path d="M32 11C33 6 37 4 40 5M35 13C38 9 42 9 45 11" stroke="${RED}" stroke-width="2.4" fill="none"/></g>`;
 
-function face(kind) {
+const petals = (n, draw) => Array.from({ length: n }, (_, i) => `<g transform="rotate(${(i * 360) / n} 30 30)">${draw}</g>`).join('');
+const leaf = (x, y, turn, c, l = 13) => `<path d="M0 0C${l * 0.3} ${-l * 0.3} ${l * 0.8} ${-l * 0.25} ${l} 0C${l * 0.8} ${l * 0.12} ${l * 0.3} ${l * 0.15} 0 0Z" fill="${c}" transform="translate(${x} ${y}) rotate(${turn})"/>`;
+/** 花牌：上半是画，下半是字 */
+const FLOWER_ART = [
+  // 春：桃花枝
+  `<path d="M10 46C22 40 30 36 48 14" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>${[[22, 34, 7], [40, 24, 8], [14, 22, 5]].map(([x, y, r]) => `<g transform="translate(${x - 30} ${y - 30})">${petals(5, `<circle cx="30" cy="${30 - r * 0.62}" r="${r * 0.48}" fill="${RED}"/>`)}<circle cx="30" cy="30" r="${r * 0.3}" fill="${PAPER}"/></g>`).join('')}${leaf(34, 32, 30, GREEN)}${leaf(46, 16, -50, GREEN, 9)}`,
+  // 夏：荷花
+  `<path d="M30 34V48" stroke="${GREEN}" stroke-width="3"/><path d="M8 47C16 41 44 41 52 47C44 53 16 53 8 47Z" fill="${GREEN}"/>${[-58, 58, -30, 30, 0].map((t) => `<path d="M30 38C22 28 24 16 30 9C36 16 38 28 30 38Z" fill="${RED}" stroke="${PAPER}" stroke-width="1.4" transform="rotate(${t} 30 38)"/>`).join('')}`,
+  // 秋：枫叶
+  `<path d="M30 6L34 16L42 12L41 22L52 22L45 30L49 38L37 36L31 44L30 52L29 44L23 36L11 38L15 30L8 22L19 22L18 12L26 16Z" fill="${RED}"/><path d="M30 14V50M30 34L44 25M30 34L16 25" stroke="${PAPER}" stroke-width="1.5" fill="none"/>`,
+  // 冬：雪花
+  petals(6, `<path d="M30 30V8M30 15L24 10M30 15L36 10M30 21L25 17M30 21L35 17" stroke="${BLUE}" stroke-width="2.8" stroke-linecap="round" fill="none"/>`),
+  // 梅
+  `${petals(5, `<circle cx="30" cy="17.5" r="8.6" fill="${RED}"/>`)}${petals(5, `<path d="M30 30V19" stroke="${PAPER}" stroke-width="1.6"/><circle cx="30" cy="18" r="1.8" fill="${PAPER}"/>`)}<circle cx="30" cy="30" r="3.6" fill="${PAPER}"/>`,
+  // 兰
+  `<path d="M30 50C26 34 16 20 6 18M30 50C30 32 22 16 18 6M30 50C32 34 42 20 54 20M30 50C32 38 46 34 53 36" stroke="${GREEN}" stroke-width="3.2" fill="none" stroke-linecap="round"/>${[-70, -25, 25, 70, 180].map((t) => `<path d="M38 20C35 15 36 10 38 6C40 10 41 15 38 20Z" fill="${BLUE}" transform="rotate(${t} 38 20)"/>`).join('')}<circle cx="38" cy="20" r="2.4" fill="${RED}"/>`,
+  // 竹
+  `<path d="M22 50V8M36 50V14" stroke="${GREEN}" stroke-width="5.5"/><path d="M18 22H26M18 36H26M32 27H40M32 40H40" stroke="${PAPER}" stroke-width="2"/>${leaf(24, 14, -28, GREEN, 18)}${leaf(20, 18, 200, GREEN, 15)}${leaf(38, 22, 8, GREEN, 17)}${leaf(38, 20, -40, GREEN, 13)}${leaf(20, 30, 165, GREEN, 13)}`,
+  // 菊
+  `${petals(16, `<path d="M30 30C27.5 20 28 11 30 7C32 11 32.5 20 30 30Z" fill="#c98a12"/>`)}${petals(10, `<path d="M30 30C28.5 24 29 19 30 17C31 19 31.5 24 30 30Z" fill="${PAPER}"/>`)}<circle cx="30" cy="30" r="4.6" fill="${GREEN}"/>`,
+];
+
+/** 牌面由图形和文字两部分组成；分开给出，方便 3D 贴图用画布写字（图片里的 SVG 读不到网页字体） */
+export function faceParts(kind) {
   const n = (kind % 9) + 1;
-  if (kind < 9) return text('一二三四五六七八九'[kind], 35, 31, INK) + text('萬', 71, 32, RED);
-  if (kind < 18) return n === 1 ? bigDot() : DOTS[n].map((d) => dot(...d)).join('');
-  if (kind < 27) return n === 1 ? BIRD : STICKS[n].map((s) => stick(...s)).join('');
-  if (kind === 33) return `<rect x="11" y="13" width="38" height="54" rx="3" fill="none" stroke="${BLUE}" stroke-width="4"/><rect x="17" y="19" width="26" height="42" rx="1.5" fill="none" stroke="${BLUE}" stroke-width="1.6"/>`;
-  return text('東南西北中發'[kind - 27], 58, 50, kind === 31 ? RED : kind === 32 ? GREEN : INK);
+  if (kind < 9) return { art: '', texts: [text('一二三四五六七八九'[kind], 35, 31, INK), text('萬', 71, 32, RED)] };
+  if (kind < 18) return { art: n === 1 ? bigDot() : DOTS[n].map((d) => dot(...d)).join(''), texts: [] };
+  if (kind < 27) return { art: n === 1 ? BIRD : STICKS[n].map((s) => stick(...s)).join(''), texts: [] };
+  if (kind === 33) return { art: `<rect x="11" y="13" width="38" height="54" rx="3" fill="none" stroke="${BLUE}" stroke-width="4"/><rect x="17" y="19" width="26" height="42" rx="1.5" fill="none" stroke="${BLUE}" stroke-width="1.6"/>`, texts: [] };
+  if (kind < KINDS) return { art: '', texts: [text('東南西北中發'[kind - 27], 58, 50, kind === 31 ? RED : kind === 32 ? GREEN : INK)] };
+  return { art: FLOWER_ART[kind - KINDS], texts: [text('春夏秋冬梅蘭竹菊'[kind - KINDS], 75, 21, kind < KINDS + 4 ? BLUE : INK)] };
 }
+
+const face = (kind) => {
+  const { art, texts } = faceParts(kind);
+  return art + texts.map(({ t, y, size, fill }) => `<text x="30" y="${y}" font-size="${size}" fill="${fill}" text-anchor="middle">${t}</text>`).join('');
+};
 
 /** 把所有牌面定义插入页面，之后用 <use> 引用 */
 export function installFaces() {
-  const symbols = Array.from({ length: KINDS }, (_, k) => `<symbol id="f${k}" viewBox="0 0 60 80">${face(k)}</symbol>`).join('');
+  const symbols = Array.from({ length: ALL_FACES }, (_, k) => `<symbol id="f${k}" viewBox="0 0 60 80">${face(k)}</symbol>`).join('');
   document.body.insertAdjacentHTML('afterbegin', `<svg class="faces" width="0" height="0" aria-hidden="true">${symbols}</svg>`);
 }
 

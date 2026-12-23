@@ -3,8 +3,7 @@ import { KINDS, makeRng, shuffle } from '../engine/tiles.js';
 
 export const SLOTS = 7;
 export const TRIPLE_LEVELS = 20;
-const WIDTH = 7;
-const HEIGHT = 7;
+export const TRIPLE_COLS = 7;
 
 const covers = (a, b) => a.z > b.z && Math.abs(a.x - b.x) < 0.99 && Math.abs(a.y - b.y) < 0.99;
 export const isOpen = (tile, tiles) => !tiles.some((o) => covers(o, tile));
@@ -13,20 +12,26 @@ export const isOpen = (tile, tiles) => !tiles.some((o) => covers(o, tile));
 export const tripleSpec = (level) => ({
   tiles: Math.min(150, 27 + level * 9 - (level > 9 ? (level - 9) * 3 : 0)),
   kinds: Math.min(20, 5 + level),
-  layers: Math.min(7, 2 + Math.ceil(level / 3)),
+  layers: Math.min(7, 3 + Math.floor(level / 3)),
+  rows: Math.min(7, 5 + Math.floor(level / 4)),
 });
 
-/** 左右对称地铺位置，奇偶层错开半格 */
-function place(count, layers, rng) {
+/** 左右对称地铺位置，奇偶层错开半格，越靠中间越密 */
+function place({ tiles: count, layers, rows: height }, rng) {
   const cells = [];
   const perLayer = Math.ceil(count / layers);
   for (let z = 0; cells.length < count; z++) {
     const half = z % 2 ? 0.5 : 0;
-    const w = WIDTH - (z % 2);
-    const h = HEIGHT - (z % 2);
-    const rows = shuffle(Array.from({ length: h * Math.ceil(w / 2) }, (_, i) => [i % Math.ceil(w / 2), Math.floor(i / Math.ceil(w / 2))]), rng);
+    const w = TRIPLE_COLS - (z % 2);
+    const h = height - (z % 2);
+    const side = Math.ceil(w / 2);
+    const spots = Array.from({ length: h * side }, (_, i) => {
+      const x = i % side;
+      const y = Math.floor(i / side);
+      return [x, y, Math.hypot((x - (w - 1) / 2) * 0.8, y - (h - 1) / 2) + rng() * 2.4];
+    }).sort((a, b) => a[2] - b[2]);
     let n = 0;
-    for (const [cx, cy] of rows) {
+    for (const [cx, cy] of spots) {
       if (n >= perLayer || cells.length >= count) break;
       for (const x of new Set([cx, w - 1 - cx])) {
         if (cells.length < count) { cells.push([x + half, cy + half, z]); n++; }
@@ -63,7 +68,7 @@ export class Triple {
   constructor({ level = 0, seed = Math.floor(Math.random() * 2 ** 32) } = {}) {
     const rng = makeRng(seed);
     const spec = tripleSpec(level);
-    const cells = place(spec.tiles, spec.layers, rng);
+    const cells = place(spec, rng);
     const pool = shuffle(Array.from({ length: KINDS }, (_, k) => k), rng).slice(0, spec.kinds);
     const triples = shuffle(Array.from({ length: spec.tiles / 3 }, (_, i) => pool[i % pool.length]), rng);
     const kinds = assign(cells, triples, rng);
