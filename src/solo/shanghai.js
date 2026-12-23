@@ -126,7 +126,13 @@ export class Shanghai {
     if (!kinds) {
       const n = this.tiles.length;
       const w = Math.min(8, Math.ceil(Math.sqrt(n)) + 1);
-      this.tiles.forEach((t, i) => { t.x = i % w; t.y = Math.floor(i / w); t.z = 0; });
+      const mid = (axis, size) => { // 摆在桌子中央
+        const v = LAYOUTS[this.level].cells.map((c) => c[axis]);
+        return (Math.min(...v) + Math.max(...v) - size + 1) / 2;
+      };
+      const x0 = mid(0, Math.min(n, w));
+      const y0 = mid(1, Math.ceil(n / w));
+      this.tiles.forEach((t, i) => { t.x = x0 + (i % w); t.y = y0 + Math.floor(i / w); t.z = 0; });
       kinds = dealSolvable(this.tiles.map((t) => [t.x, t.y, t.z]), pairs, rng);
       this.gone = []; // 位置变了，之前的撤回记录作废
     }

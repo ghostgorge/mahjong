@@ -112,7 +112,7 @@ export class Stage {
 
   /** 最近打出的牌上方的指示 */
   buildMarker() {
-    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.55, 4), new THREE.MeshStandardMaterial({ color: '#5fe3cf', emissive: '#2fb5a1', emissiveIntensity: 0.7, roughness: 0.3 }));
+    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.42, 4), new THREE.MeshStandardMaterial({ color: '#5fe3cf', emissive: '#2fb5a1', emissiveIntensity: 0.7, roughness: 0.3 }));
     this.marker.rotation.x = Math.PI;
     this.marker.visible = false;
     this.scene.add(this.marker);
@@ -412,7 +412,7 @@ export class Stage {
   /** 指示牌放在某张牌上方；null 隐藏 */
   mark(spec) {
     this.marker.visible = !!spec;
-    if (spec) this.marker.position.set(spec.x, (this.markY = spec.y + TILE.d / 2 + 0.55), spec.z);
+    if (spec) this.marker.position.set(spec.x, (this.markY = spec.y + TILE.d / 2 + 0.62), spec.z - 0.62);
     this.wake();
   }
 

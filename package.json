@@ -2,7 +2,7 @@
   "name": "mahjong",
   "version": "1.0.0",
   "private": true,
-  "description": "四人麻将：人机对局，AI 按 docs/playbook.md 的思路打牌",
+  "description": "雀思麻将：四种对局、三种单人消除和牌理学堂，AI 按 docs/ 里的思路打牌",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {

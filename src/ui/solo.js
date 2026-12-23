@@ -224,6 +224,7 @@ export function createSolo(app) {
         if (c) c.textContent = clock(game.seconds);
       }
     }, 250);
+    if (game.mode === 'shanghai' && !game.moves().length) stuck(); // 从存档续到卡住的残局
   }
 
   function draw({ leave = false } = {}) {
