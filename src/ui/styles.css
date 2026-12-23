@@ -205,6 +205,10 @@ dialog .row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 1
   #switches .pick { padding: 0 0 0 9px; }
   #switches select { padding: 0 2px 0 0; }
 }
+@media (max-width: 599px) and (max-height: 760px) {
+  .pond { min-height: calc(var(--w) * 2.9); }
+  .pond.p3, .pond.p1 { min-height: calc(var(--w) * 4.4); }
+}
 @media (min-width: 600px) {
   #ponds { --w: min(30px, (100vw - 90px) / 18.5); }
   .pond.p3, .pond.p1 { grid-template-columns: repeat(6, var(--w)); }
