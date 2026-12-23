@@ -8,9 +8,11 @@ import { decide, rankDiscards } from '../src/ai/local.js';
 import { buildContext } from '../src/ai/context.js';
 import { hitChances } from '../src/ai/danger.js';
 import { STYLES } from '../src/ai/styles.js';
-import { analysedActions, parseChoice, statePrompt, systemPrompt } from '../src/ai/prompt.js';
+import { RULES } from '../src/engine/rules.js';
+import { analysedActions, modeSection, parseChoice, statePrompt, systemPrompt } from '../src/ai/prompt.js';
 
 const playbook = readFileSync(new URL('../docs/playbook.md', import.meta.url), 'utf8');
+const modes = readFileSync(new URL('../docs/modes.md', import.meta.url), 'utf8');
 
 /** 造一个轮到自己出牌的视角 */
 function viewOf(hand, { discards = [[], [], [], []], melds = [[], [], [], []], remaining = 60, dealer = 1 } = {}) {
@@ -31,12 +33,12 @@ function viewOf(hand, { discards = [[], [], [], []], melds = [[], [], [], []], r
 }
 const kindsIn = (text) => new Set(parseKinds(text));
 
-test('四种牌风自对弈：动作始终合法，视角之外的信息不参与', () => {
+for (const rules of Object.keys(RULES)) test(`四种牌风自对弈${RULES[rules].name}：动作始终合法，视角之外的信息不参与`, () => {
   const rng = makeRng(21);
   const styles = Object.values(STYLES);
   let wins = 0;
-  for (let g = 0; g < 24; g++) {
-    const r = new Round({ dealer: g % 4, rng });
+  for (let g = 0; g < 14; g++) {
+    const r = new Round({ rules, dealer: g % RULES[rules].players, rng });
     while (r.phase !== 'over') {
       const seat = r.pendingSeats()[0];
       const view = JSON.parse(JSON.stringify(r.viewFor(seat)));
@@ -45,9 +47,9 @@ test('四种牌风自对弈：动作始终合法，视角之外的信息不参�
       assert.ok(d.reason);
       r.act(seat, d.action);
     }
-    if (r.result.type === 'hu') wins++;
+    wins += r.wins.length;
   }
-  assert.ok(wins >= 12, `24 局应有过半胡牌，实际 ${wins}`);
+  assert.ok(wins >= 7, `14 局应有过半胡牌，实际 ${wins}`);
 });
 
 test('牌效率：开局先丢孤张客风，听牌时选张数多的', () => {
@@ -118,4 +120,37 @@ test('能胡就胡，防守流也不例外', () => {
   assert.equal(shanten(toCounts(view.hand)), -1);
   view.actions.unshift({ type: 'hu' });
   assert.equal(decide(view, STYLES.guard).action.type, 'hu');
+});
+
+test('血战：定最弱的一门，换走最没用的牌，不拆刻子', () => {
+  const view = { ...viewOf('111m234m567m78p2s9s'), rules: 'sichuan', phase: 'lack', actions: [] };
+  view.players.forEach((p) => { p.lack = -1; });
+  assert.equal(decide(view, STYLES.balanced).action.suit, 2);
+  const swap = { ...viewOf('111m234m56m258p69s'), rules: 'sichuan', phase: 'exchange' };
+  swap.players.forEach((p) => { p.lack = -1; });
+  assert.deepEqual(new Set(decide(swap, STYLES.balanced).action.tiles.map(kindOf)), kindsIn('258p'));
+});
+
+test('血战读牌：对手定缺的那门绝对安全', () => {
+  const view = { ...viewOf('147m258p369s12p4m6m'), rules: 'sichuan' };
+  view.players.forEach((p, i) => { p.lack = i === 1 ? 0 : 2; });
+  const hit = hitChances(buildContext(view), 1);
+  assert.equal(hit[parseKinds('4m')[0]], 0);
+  assert.ok(hit[parseKinds('5p')[0]] > 0);
+});
+
+test('癞子：不打红中', () => {
+  const view = { ...viewOf('123m456p78s19s2p6m55z'), rules: 'hongzhong' };
+  assert.notEqual(kindOf(decide(view, STYLES.balanced).action.tile), parseKinds('5z')[0]);
+});
+
+test('每种玩法都有专门的规则一节，并进入提示词', () => {
+  assert.equal(modeSection(modes, 'classic'), '');
+  for (const id of ['sichuan', 'hongzhong', 'duel']) {
+    const section = modeSection(modes, id);
+    assert.ok(section.startsWith(`## ${RULES[id].name}`));
+    assert.ok(section.includes('### 规则') && section.includes('### 思路'));
+    assert.equal(section.split('\n## ').length, 1, '只取一节');
+    assert.ok(systemPrompt(playbook, section).includes(section));
+  }
 });

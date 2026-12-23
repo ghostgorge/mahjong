@@ -10,7 +10,7 @@ export function tenpaiChance(ctx, seat) {
   if (open === 4) return 1;
   // 系数按 scripts/simulate.mjs 的自对弈统计校准
   const t = discards.length;
-  let p = 0.38 * Math.min(1.2, t / 17) ** 1.4;
+  let p = 0.38 * ctx.rule.tempo * Math.min(1.2, t / 17) ** 1.4;
   p = open === 3 ? p + 0.35 : p * [1, 1.35, 1.7][open];
   const recent = discards.slice(-3);
   if (t >= 6 && recent.length === 3 && recent.every((d) => d.fromDraw)) p *= 1.25;
@@ -52,6 +52,9 @@ export function hitChances(ctx, seat) {
     if ((low && high) || (low && r > 5) || (high && r < 3)) w[k] *= 0.6;
   }
   // 归一：平均一手听牌约有 1.8 种等待
+  // 血战：对手定缺的那门，他绝对胡不了
+  const { lack } = ctx.view.players[seat];
+  if (lack >= 0) for (let k = 0; k < 27; k++) if (suitOf(k) === lack) w[k] = 0;
   const total = w.reduce((a, b) => a + b, 0) || 1;
   const hit = w.map((x) => Math.min(0.5, (1.8 * x) / total));
   // 熟张：他上次出牌之后别人打过而他没胡的牌，几乎安全
@@ -66,21 +69,22 @@ export function hitChances(ctx, seat) {
 export function expectedLoss(ctx, seat) {
   const { fan } = readMelds(ctx, seat);
   const open = ctx.view.players[seat].melds.filter((m) => m.type !== 'angang').length;
-  const guess = fan + (open ? 0.9 : 2);
-  const dealer = seat === ctx.dealer || ctx.isDealer ? 2 : 1;
-  return 3 * unitOf(guess) * dealer;
+  const { rule } = ctx;
+  const guess = fan + (open ? 0.9 : rule.blood ? 1.2 : 2);
+  const dealer = rule.dealerDouble && (seat === ctx.dealer || ctx.isDealer) ? 2 : 1;
+  return rule.ronShares * unitOf(guess, rule.maxFan) * dealer;
 }
 
 /** 打出每种牌的预期损失（分） */
 export function riskTable(ctx) {
   const risk = new Array(KINDS).fill(0);
   const threats = [];
-  for (let s = 0; s < 4; s++) {
-    if (s === ctx.seat) continue;
+  for (const s of ctx.rivals) {
     const p = tenpaiChance(ctx, s);
     const loss = expectedLoss(ctx, s);
     const hit = hitChances(ctx, s);
-    for (let k = 0; k < KINDS; k++) risk[k] += p * hit[k] * loss;
+    // 只能自摸的玩法不会点炮
+    if (ctx.rule.ron) for (let k = 0; k < KINDS; k++) risk[k] += p * hit[k] * loss;
     threats.push({ seat: s, tenpai: p, loss, hit });
   }
   return { risk, threats };

@@ -1,15 +1,13 @@
-// 番种判定与算分。番种表见 docs/playbook.md 第二节。
+// 番种判定与算分。番种表见 docs/playbook.md 第二节和 docs/modes.md。
 import {
   isDragon, isHonor, isKong, isMenqing, isYaochu, meldKinds, rankOf, suitOf,
   EAST, FA, NORTH, ZHONG,
 } from './tiles.js';
-import { shantenOrphans, shantenPairs } from './shanten.js';
+import { isWin, shantenOrphans, shantenPairs, shantenPungs, shantenStandard } from './shanten.js';
 
 export const MAX_FAN = 6;
 export const BASE = 2;
-/** 杠分，单位：分。明杠由点杠者独付，其余每家付。 */
-export const KONG_PAY = { minggang: 3 * BASE, bugang: BASE, angang: 2 * BASE };
-export const unitOf = (fan) => BASE * 2 ** Math.min(fan, MAX_FAN);
+export const unitOf = (fan, maxFan = MAX_FAN) => BASE * 2 ** Math.min(fan, maxFan);
 
 /** 把暗牌拆成「若干面子 + 一对将」的所有方式 */
 export function decompose(counts) {
@@ -62,7 +60,7 @@ function isNineGates(counts, melds) {
  * @param {object} [h.flags]   afterKong / robKong / lastTile / heaven / earth
  * @returns {null | {fan:number, fans:{name:string, fan:number}[]}} 没胡返回 null
  */
-export function scoreHand({ counts, melds, winKind, selfDraw, seatWind, roundWind, flags = {} }) {
+export function scoreHand({ counts, melds, winKind, selfDraw, seatWind, roundWind, flags = {}, oneSuit = false }) {
   const noMelds = melds.length === 0;
   const pairsHand = noMelds && shantenPairs(counts) === -1;
   const orphans = noMelds && shantenOrphans(counts) === -1;
@@ -95,7 +93,9 @@ export function scoreHand({ counts, melds, winKind, selfDraw, seatWind, roundWin
   if (flags.afterKong) common.push(['杠上开花', 1]);
   if (flags.robKong) common.push(['抢杠胡', 1]);
   if (flags.lastTile) common.push(selfDraw ? ['海底捞月', 1] : ['河底捞鱼', 1]);
-  if (suits.size === 1) common.push(honors ? ['混一色', 2] : ['清一色', 4]);
+  // 二人麻将全场只有一门花色：混一色不计，清一色降为 2 番
+  if (suits.size === 1 && !honors) common.push(['清一色', oneSuit ? 2 : 4]);
+  if (suits.size === 1 && honors && !oneSuit) common.push(['混一色', 2]);
   if (yaochu && honors && suits.size) common.push(['混幺九', 2]);
 
   const candidates = [];
@@ -172,23 +172,67 @@ function scoreShape(shape, h) {
   return { limits, fans };
 }
 
-/**
- * 胡牌的分数变动。点炮者独付三份；自摸三家各付一份；庄家参与的那一笔翻倍。
- * @returns {number[]} 四家的增减，总和为 0
- */
-export function settleWin({ winner, loser = null, dealer, fan }) {
-  const deltas = [0, 0, 0, 0];
-  const unit = unitOf(fan);
-  const pay = (seat, amount) => {
-    const due = amount * (seat === dealer || winner === dealer ? 2 : 1);
-    deltas[seat] -= due;
-    deltas[winner] += due;
-  };
-  if (loser === null) {
-    for (let s = 0; s < 4; s++) if (s !== winner) pay(s, unit);
-  } else {
-    pay(loser, unit * 3);
+/** 血战到底。lack 是定缺的花色，手里还有这门牌就不能胡。 */
+export function scoreSichuan({ counts, melds, selfDraw, flags = {}, lack = -1 }) {
+  for (let k = 0; k < 27; k++) if (counts[k] && suitOf(k) === lack) return null;
+  const pairsHand = melds.length === 0 && shantenPairs(counts) === -1;
+  const shapes = decompose(counts);
+  if (!shapes.length && !pairsHand) return null;
+  if (flags.heaven || flags.earth) return { fan: 5, fans: [{ name: flags.heaven ? '天胡' : '地胡', fan: 5 }] };
+
+  const all = counts.slice();
+  for (const m of melds) for (const k of meldKinds(m)) all[k]++;
+  const suits = new Set(all.flatMap((n, k) => (n ? [suitOf(k)] : [])));
+  const roots = all.filter((n) => n === 4).length;
+  const common = [];
+  if (suits.size === 1) common.push(['清一色', 2]);
+  if (roots) common.push([roots > 1 ? `根×${roots}` : '根', roots]);
+  if (selfDraw) common.push(['自摸', 1]);
+  if (flags.afterKong) common.push(['杠上开花', 1]);
+  if (flags.kongDiscard) common.push(['杠上炮', 1]);
+  if (flags.robKong) common.push(['抢杠胡', 1]);
+  if (flags.lastTile) common.push(['海底', 1]);
+
+  const candidates = [];
+  if (pairsHand) candidates.push([['七对', 2], ...common]);
+  for (const { pair, sets } of shapes) {
+    const list = [...sets, ...melds.map((m) => ({ chow: false, kind: m.kind }))];
+    const fans = common.slice();
+    if (list.every((x) => !x.chow)) {
+      fans.unshift(['对对胡', 1]);
+      if (melds.length === 4) fans.unshift(['金钩钓', 1]);
+    }
+    if (isYaochu(pair) && list.every((x) => (x.chow ? rankOf(x.kind) === 1 || rankOf(x.kind) === 7 : isYaochu(x.kind)))) fans.unshift(['带幺九', 2]);
+    candidates.push(fans);
   }
-  return deltas;
+  return pickBest(candidates, 5);
 }
 
+/** 红中癞子。counts 含红中。 */
+export function scoreHongzhong({ counts, melds, flags = {} }) {
+  const wilds = counts[ZHONG];
+  if (wilds < 4 && !isWin(counts, melds.length, ZHONG)) return null;
+  if (flags.heaven) return { fan: 4, fans: [{ name: '天胡', fan: 4 }] };
+  const suits = new Set([...counts.flatMap((n, k) => (n && k !== ZHONG ? [suitOf(k)] : [])), ...melds.map((m) => suitOf(m.kind))]);
+  const common = [];
+  if (!wilds) common.push(['素胡', 1]);
+  if (suits.size === 1) common.push(['清一色', 2]);
+  if (flags.afterKong) common.push(['杠上开花', 1]);
+  if (flags.robKong) common.push(['抢杠胡', 1]);
+  if (flags.lastTile) common.push(['海底捞月', 1]);
+  const candidates = [];
+  if (wilds === 4) candidates.push([['四红中', 2], ...common]);
+  if (!melds.length && shantenPairs(counts, ZHONG) === -1) candidates.push([['七对', 1], ...common]);
+  if (shantenPungs(counts, melds.length, ZHONG) === -1) candidates.push([['碰碰胡', 1], ...common]);
+  if (shantenStandard(counts, melds.length, ZHONG) === -1) candidates.push(common);
+  return pickBest(candidates, 4);
+}
+
+function pickBest(candidates, cap) {
+  let best = null;
+  for (const fans of candidates) {
+    const raw = fans.reduce((n, [, f]) => n + f, 0);
+    if (!best || raw > best.raw) best = { raw, fans };
+  }
+  return { fan: Math.min(best.raw, cap), fans: best.fans.map(([name, fan]) => ({ name, fan })) };
+}

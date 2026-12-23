@@ -1,4 +1,5 @@
 // 向听数：还差几张有效牌才听牌。听牌为 0，已胡为 -1。
+// 各函数的 wild 参数是癞子的牌面（没有则为 -1），癞子可以顶任何一张牌。
 import { YAOCHU } from './tiles.js';
 
 // 每门花色单独拆解后缓存。结果是长度 10 的数组：
@@ -47,8 +48,17 @@ function suitBlocks(counts, from, size) {
   return best;
 }
 
+/** 取出癞子：返回去掉癞子后的计数和癞子张数 */
+function splitWild(counts, wild) {
+  if (wild < 0 || !counts[wild]) return [counts, 0];
+  const c = counts.slice();
+  c[wild] = 0;
+  return [c, counts[wild]];
+}
+
 /** 普通型向听数。meldCount 是已副露（含暗杠）的面子数。 */
-export function shantenStandard(counts, meldCount = 0) {
+export function shantenStandard(hand, meldCount = 0, wild = -1) {
+  const [counts, wilds] = splitWild(hand, wild);
   const need = 4 - meldCount;
   let acc = suitBlocks(counts, 0, 9);
   for (const [from, size] of [[9, 9], [18, 9], [27, 7]]) {
@@ -76,14 +86,18 @@ export function shantenStandard(counts, meldCount = 0) {
   // 手里可用的牌本来就不够时（例如只看一门花色），缺多少张至少差多少步。
   let have = 0;
   for (const n of counts) have += n;
-  return Math.max(best, 13 - 3 * meldCount - have);
+  return Math.max(best, 13 - 3 * meldCount - have) - wilds;
 }
 
 /** 七对。四张相同算两个对子（龙七对）。 */
-export function shantenPairs(counts) {
+export function shantenPairs(hand, wild = -1) {
+  const [counts, wilds] = splitWild(hand, wild);
   let pairs = 0;
-  for (const n of counts) pairs += n >> 1;
-  return 6 - pairs;
+  let singles = 0;
+  for (const n of counts) { pairs += n >> 1; singles += n & 1; }
+  const lack = 7 - pairs;
+  // 单张补一张成对；单张不够时，每对要补两张
+  return Math.max(lack, 2 * lack - singles) - 1 - wilds;
 }
 
 /** 十三幺 */
@@ -98,35 +112,41 @@ export function shantenOrphans(counts) {
 }
 
 /** 碰碰胡：只允许刻子加一对将 */
-export function shantenPungs(counts, meldCount = 0) {
+export function shantenPungs(hand, meldCount = 0, wild = -1) {
+  const [counts, wilds] = splitWild(hand, wild);
+  let have = 0;
   let triples = 0;
   let pairs = 0;
   for (const n of counts) {
+    have += n;
     if (n >= 3) triples++;
     else if (n === 2) pairs++;
   }
   const need = 4 - meldCount;
   const sets = Math.min(need, triples);
   const rest = need - sets;
-  return 2 * rest - Math.min(rest + 1, pairs + triples - sets);
+  const steps = 2 * rest - Math.min(rest + 1, pairs + triples - sets);
+  return Math.max(steps, 13 - 3 * meldCount - have) - wilds;
 }
 
-export function shanten(counts, meldCount = 0) {
-  const s = shantenStandard(counts, meldCount);
-  return meldCount ? s : Math.min(s, shantenPairs(counts), shantenOrphans(counts));
+export function shanten(counts, meldCount = 0, wild = -1) {
+  const s = shantenStandard(counts, meldCount, wild);
+  if (meldCount) return s;
+  const p = Math.min(s, shantenPairs(counts, wild));
+  return wild < 0 ? Math.min(p, shantenOrphans(counts)) : p;
 }
 
-export const isWin = (counts, meldCount = 0) => shanten(counts, meldCount) === -1;
+export const isWin = (counts, meldCount = 0, wild = -1) => shanten(counts, meldCount, wild) === -1;
 
 /** 听哪些牌。自己已持有四张的牌不算。counts 为 13 张状态。 */
-export function waitsOf(counts, melds = []) {
+export function waitsOf(counts, melds = [], wild = -1) {
   const out = [];
-  if (shanten(counts, melds.length) !== 0) return out;
+  if (shanten(counts, melds.length, wild) !== 0) return out;
   const c = counts.slice();
   for (let k = 0; k < c.length; k++) {
     if (c[k] >= 4) continue;
     c[k]++;
-    if (isWin(c, melds.length)) out.push(k);
+    if (isWin(c, melds.length, wild)) out.push(k);
     c[k]--;
   }
   return out;

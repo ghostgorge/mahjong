@@ -1,8 +1,8 @@
 // 进攻估值：给一副「等待摸牌」的手牌，列出可走的路线，估计胡牌概率 × 分数。
 // 对应 docs/playbook.md 第四节第 1 至 4 条和第五节第 3、4 步。
 import { KINDS, isHonor, isMenqing, isYaochu, meldKinds, suitOf, EAST } from '../engine/tiles.js';
-import { shantenOrphans, shantenPairs, shantenPungs, shantenStandard, isWin } from '../engine/shanten.js';
-import { MAX_FAN, scoreHand, unitOf } from '../engine/score.js';
+import { shanten, shantenOrphans, shantenPairs, shantenPungs, shantenStandard } from '../engine/shanten.js';
+import { unitOf } from '../engine/score.js';
 
 // 各路线在第 n 向听时的典型进张数，用来估计后面几步要走多久；
 // call 是吃碰带来的提速：每巡除自己摸牌外，相当于多看几张。
@@ -16,8 +16,26 @@ const PACE = {
   三色同顺: { typical: [4, 7, 12, 18, 25, 32, 38], call: 0.3 },
   十三幺: { typical: [3, 9, 16, 24, 31, 36, 40], call: 0 },
 };
-/** 听牌后，点炮相当于让每巡多看几张 */
-const RON_REACH = 1.2;
+/**
+ * 各规则下的估值参数。
+ *   ron     听牌后，每个对手的弃牌相当于每巡多看几张
+ *   call    吃碰提速的折扣（不能吃，或对手少，就快不了多少）
+ *   rival   别人先胡使我这局落空的速度
+ *   shares  平均能收几份（点炮与自摸折中）
+ *   closed/tsumo/plain  门清、自摸、断幺平和的番数期望
+ *   fans    各路线的番数；没有列出的路线不考虑
+ */
+const TUNING = {
+  classic: { ron: 0.4, call: 1, rival: 1, shares: 3, closed: 0.75, tsumo: 0.35, plain: 1,
+    fans: { 七对: 2.4, 十三幺: 6, 碰碰胡: 2.4, 混一色: 2.35, 清一色: 4.35, 一条龙: 2.35, 三色同顺: 2.35 } },
+  duel: { ron: 0.4, call: 0.6, rival: 0.5, shares: 1, closed: 0.75, tsumo: 0.4, plain: 0.6,
+    fans: { 七对: 2.4, 碰碰胡: 2.4, 清一色: 2.7, 一条龙: 2.35 } },
+  sichuan: { ron: 0.4, call: 0.6, rival: 0.35, shares: 1.5, closed: 0, tsumo: 0.4, plain: 0,
+    fans: { 七对: 2.5, 碰碰胡: 1.4, 清一色: 2.4 } },
+  hongzhong: { ron: 0, call: 0.6, rival: 1.4, shares: 7, closed: 0, tsumo: 0, plain: 0,
+    fans: { 七对: 1.2, 碰碰胡: 1.2, 清一色: 2.2 } },
+};
+const tuningOf = (ctx) => TUNING[ctx.rule.id];
 /** 第 turn 巡有别人先胡、这局就此结束的概率 */
 const rivalWins = (turn) => Math.min(0.09, Math.max(0, 0.011 * (turn - 4)));
 
@@ -31,7 +49,7 @@ function winChance(rates, ctx) {
   for (let t = 0; t <= whole; t++) {
     const part = t === whole ? turns - whole : 1;
     if (part <= 0) break;
-    const alive = 1 - part * rivalWins(ctx.turn + t);
+    const alive = 1 - part * rivalWins(ctx.turn + t) * tuningOf(ctx).rival;
     const next = state.slice();
     for (let i = 1; i <= n; i++) {
       const go = state[i] * rates[i - 1] * part;
@@ -45,18 +63,20 @@ function winChance(rates, ctx) {
 
 function progressRates(route, s, tiles, ctx, nextWait) {
   const { typical, call } = PACE[route];
+  const tuning = tuningOf(ctx);
   const unseen = Math.max(ctx.unseen, 1);
   const rates = [];
   for (let i = 0; i <= s; i++) {
     let u = i === s ? tiles : typical[Math.min(i, typical.length - 1)];
     if (i === 0 && s === 1 && nextWait !== undefined) u = nextWait;
-    const looks = 1 + (i === 0 ? RON_REACH : call);
+    const looks = 1 + (i === 0 ? tuning.ron * ctx.rivals.length : call * tuning.call);
     rates.push(1 - (1 - Math.min(1, u / unseen)) ** looks);
   }
   return rates;
 }
 
-const payoff = (fan, ctx) => 3 * unitOf(Math.min(fan, MAX_FAN)) * (ctx.isDealer ? 2 : 1.33);
+const payoff = (fan, ctx) => tuningOf(ctx).shares * unitOf(fan, ctx.rule.maxFan)
+  * (ctx.rule.dealerDouble ? (ctx.isDealer ? 2 : 1.33) : 1);
 const shape = (points, greed) => 12 * (points / 12) ** greed;
 
 /** 手里（含副露）箭牌、圈风、门风已经或可能带来的番 */
@@ -87,6 +107,17 @@ function plainBonus(counts, melds) {
   return (yaochu === 0 ? 0.8 : yaochu === 1 ? 0.3 : 0) + (pungs === 0 ? 0.35 : 0);
 }
 
+/** 血战：每有一种牌四张都在手里算一个根，三张时还有机会 */
+function rootBonus(counts, melds, ctx) {
+  let fan = 0;
+  for (const m of melds) if (m.type !== 'chi' && m.type !== 'peng') fan++;
+  for (let k = 0; k < 27; k++) {
+    if (counts[k] === 4) fan++;
+    else if (counts[k] === 3 && ctx.left[k]) fan += 0.25;
+  }
+  return fan;
+}
+
 /** 能让某路线向听数下降的牌：[{kind, left}] */
 function usefulTiles(counts, left, s, shantenOf, only = null) {
   const out = [];
@@ -105,33 +136,37 @@ const sumLeft = (tiles) => tiles.reduce((n, t) => n + t.left, 0);
 /** 列出值得考虑的路线及其向听数 */
 function routesFor(counts, melds, ctx) {
   const M = melds.length;
-  const menqing = isMenqing(melds);
-  const honors = honorBonus(counts, melds, ctx);
-  const closed = menqing ? 0.75 : 0;
+  const { wild } = ctx;
+  const { closed, tsumo, plain, fans } = tuningOf(ctx);
+  const honors = honorBonus(counts, melds, ctx) + (ctx.rule.blood ? rootBonus(counts, melds, ctx) : 0);
+  const menqing = isMenqing(melds) ? closed : 0;
   const routes = [];
   const add = (name, s, fan, shantenOf, only) => routes.push({ name, s, fan, shantenOf, only });
 
-  const std = shantenStandard(counts, M);
-  add('普通胡', std, closed + 0.35 + honors + plainBonus(counts, melds), (c) => shantenStandard(c, M));
+  const std = shantenStandard(counts, M, wild);
+  // 癞子玩法：没有红中时多一番素胡
+  const pure = wild >= 0 && !counts[wild] ? 0.6 : 0;
+  add('普通胡', std, menqing + tsumo + honors + pure + (plain ? plain * plainBonus(counts, melds) : 0), (c) => shantenStandard(c, M, wild));
   const limit = Math.min(std + 2, 5);
 
   if (M === 0) {
-    const s = shantenPairs(counts);
-    if (s <= limit) add('七对', s, 2.4, shantenPairs);
-    const o = shantenOrphans(counts);
-    if (o <= Math.min(limit, 4)) add('十三幺', o, MAX_FAN, shantenOrphans);
+    const s = shantenPairs(counts, wild);
+    if (s <= limit) add('七对', s, fans.七对 + (ctx.rule.blood ? honors : 0), (c) => shantenPairs(c, wild));
+    const o = fans.十三幺 ? shantenOrphans(counts) : 99;
+    if (o <= Math.min(limit, 4)) add('十三幺', o, fans.十三幺, shantenOrphans);
   }
 
   if (melds.every((m) => m.type !== 'chi')) {
-    const s = shantenPungs(counts, M);
-    if (s <= limit) add('碰碰胡', s, 2.4 + honors + closed * 0.3, (c) => shantenPungs(c, M));
+    const s = shantenPungs(counts, M, wild);
+    if (s <= limit) add('碰碰胡', s, fans.碰碰胡 + honors + menqing * 0.3, (c) => shantenPungs(c, M, wild));
   }
 
   // 一色：先找牌最多的花色，副露必须同色
   const bySuit = [0, 0, 0];
   let honorTiles = 0;
   const addTile = (k, n) => { if (isHonor(k)) honorTiles += n; else bySuit[suitOf(k)] += n; };
-  for (let k = 0; k < KINDS; k++) if (counts[k]) addTile(k, counts[k]);
+  for (let k = 0; k < KINDS; k++) if (counts[k] && k !== wild) addTile(k, counts[k]);
+  const wilds = wild >= 0 ? counts[wild] : 0;
   for (const m of melds) addTile(m.kind, 3);
   const suit = bySuit.indexOf(Math.max(...bySuit));
   if (melds.every((m) => isHonor(m.kind) || suitOf(m.kind) === suit)) {
@@ -139,17 +174,18 @@ function routesFor(counts, melds, ctx) {
       const d = new Array(KINDS).fill(0);
       for (let r = 0; r < 9; r++) d[suit * 9 + r] = c[suit * 9 + r];
       if (keepHonors) for (let k = EAST; k < KINDS; k++) d[k] = c[k];
-      return shantenStandard(d, M);
+      if (wild >= 0) d[wild] = c[wild];
+      return shantenStandard(d, M, wild);
     };
-    if (honorTiles && bySuit[suit] + honorTiles >= 8) {
+    if (fans.混一色 && honorTiles && bySuit[suit] + honorTiles >= 8) {
       const f = strip(true);
       const s = f(counts);
-      if (s <= limit) add('混一色', s, 2.35 + honors + closed, f, (k) => isHonor(k) || suitOf(k) === suit);
+      if (s <= limit) add('混一色', s, fans.混一色 + honors + menqing, f, (k) => isHonor(k) || suitOf(k) === suit);
     }
-    if (bySuit[suit] >= 8 && melds.every((m) => !isHonor(m.kind))) {
+    if (bySuit[suit] + wilds >= 8 && melds.every((m) => !isHonor(m.kind))) {
       const f = strip(false);
       const s = f(counts);
-      if (s <= limit) add('清一色', s, 4.35 + closed, f, (k) => suitOf(k) === suit);
+      if (s <= limit) add('清一色', s, fans.清一色 + menqing + (ctx.rule.blood ? honors : 0), f, (k) => k === wild || suitOf(k) === suit);
     }
   }
 
@@ -169,10 +205,10 @@ function routesFor(counts, melds, ctx) {
       return miss + shantenStandard(d, 3 + others);
     };
     const s = f(counts);
-    if (s <= limit) add(name, s, 2.35 + closed + (others ? 0 : 0.2), f);
+    if (s <= limit) add(name, s, fans[name] + menqing + (others ? 0 : 0.2), f);
   };
-  for (const b of [0, 9, 18]) target('一条龙', [b, b + 3, b + 6]);
-  for (let r = 0; r < 7; r++) target('三色同顺', [r, r + 9, r + 18]);
+  if (fans.一条龙) for (const b of [0, 9, 18]) target('一条龙', [b, b + 3, b + 6]);
+  if (fans.三色同顺) for (let r = 0; r < 7; r++) target('三色同顺', [r, r + 9, r + 18]);
   return routes;
 }
 
@@ -183,17 +219,19 @@ function exactTenpai(counts, melds, ctx, style) {
   let total = 0;
   let value = 0;
   let fanSum = 0;
+  const { rule } = ctx;
+  const points = (r) => shape(payoff(r.fan, ctx), style.greed);
   for (let k = 0; k < KINDS; k++) {
-    if (c[k] >= 4) continue;
+    if (c[k] >= 4 || !rule.inPlay(k)) continue;
     c[k]++;
-    if (isWin(c, melds.length)) {
-      const base = { counts: c, melds, winKind: k, seatWind: ctx.seatWind, roundWind: ctx.roundWind };
-      const ron = scoreHand({ ...base, selfDraw: false });
-      const tsumo = scoreHand({ ...base, selfDraw: true });
+    if (shanten(c, melds.length, ctx.wild) === -1) {
+      const base = { counts: c, melds, winKind: k, seatWind: ctx.seatWind, roundWind: ctx.roundWind, lack: ctx.lack };
+      const tsumo = rule.score({ ...base, selfDraw: true });
+      const ron = rule.ron ? rule.score({ ...base, selfDraw: false }) : tsumo;
       waits.push({ kind: k, left: ctx.left[k], fan: ron.fan });
       total += ctx.left[k];
       fanSum += ctx.left[k] * ron.fan;
-      value += ctx.left[k] * (0.6 * shape(payoff(ron.fan, ctx), style.greed) + 0.4 * shape(payoff(tsumo.fan, ctx), style.greed));
+      value += ctx.left[k] * (0.6 * points(ron) + 0.4 * points(tsumo));
     }
     c[k]--;
   }
@@ -215,7 +253,7 @@ function averageNextWait(counts, melds, tiles, ctx, style, memo) {
       for (let d = 0; d < KINDS; d++) {
         if (!c[d]) continue;
         c[d]--;
-        if (shantenAny(c, melds.length) === 0) {
+        if (shanten(c, melds.length, ctx.wild) === 0) {
           const t = exactTenpai(c, melds, ctx, style);
           if (t.total * t.value > best.total * best.value) best = t;
         }
@@ -230,17 +268,15 @@ function averageNextWait(counts, melds, tiles, ctx, style, memo) {
   return weight && wait ? { wait: wait / weight, value: worth / wait } : null;
 }
 
-function shantenAny(counts, M) {
-  const s = shantenStandard(counts, M);
-  return M ? s : Math.min(s, shantenPairs(counts), shantenOrphans(counts));
-}
-
 /**
  * 评估一副 13 张状态的手牌（副露每组抵三张）。
  * @returns {{ev, win, points, route, shanten, tiles, count, waits}}
  */
-export function evaluateHand(counts, melds, ctx, style, memo = new Map()) {
-  const actual = shantenAny(counts, melds.length);
+export function evaluateHand(hand, melds, ctx, style, memo = new Map()) {
+  // 缺门的牌毫无用处，当作不存在；向听数会因为张数不够而自动变大
+  const counts = ctx.lack >= 0 ? hand.map((n, k) => (suitOf(k) === ctx.lack ? 0 : n)) : hand;
+  const shantenAny = (c) => shanten(c, melds.length, ctx.wild);
+  const actual = shantenAny(counts);
   const plans = [];
   if (actual === 0) {
     const t = exactTenpai(counts, melds, ctx, style);
@@ -249,7 +285,7 @@ export function evaluateHand(counts, melds, ctx, style, memo = new Map()) {
   }
   for (const r of routesFor(counts, melds, ctx)) {
     if (r.s <= 0) continue; // 听牌已精确计算
-    const tiles = usefulTiles(counts, ctx.left, r.s, r.shantenOf, r.only);
+    const tiles = usefulTiles(counts, ctx.left, r.s, r.shantenOf, r.only ?? ((k) => suitOf(k) !== ctx.lack));
     const count = sumLeft(tiles);
     if (!count) continue;
     let nextWait;
@@ -266,7 +302,7 @@ export function evaluateHand(counts, melds, ctx, style, memo = new Map()) {
   // 有第二条路可走是额外的灵活性
   const ev = best.ev + 0.15 * (plans[1]?.ev ?? 0);
   // 面板上展示的进张始终按真实向听数算
-  const std = usefulTiles(counts, ctx.left, actual, (c) => shantenAny(c, melds.length));
+  const std = usefulTiles(counts, ctx.left, actual, shantenAny, (k) => suitOf(k) !== ctx.lack);
   return {
     ev,
     win: best.win,

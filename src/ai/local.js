@@ -1,6 +1,6 @@
 // 本地 AI：按 docs/playbook.md 第五节的决策顺序打牌，并说明理由。
-import { KINDS, isHonor, isYaochu, kindOf, nameOf } from '../engine/tiles.js';
-import { KONG_PAY } from '../engine/score.js';
+import { KINDS, isHonor, isYaochu, kindOf, nameOf, suitOf } from '../engine/tiles.js';
+import { canExchange } from '../engine/round.js';
 import { buildContext } from './context.js';
 import { riskTable } from './danger.js';
 import { evaluateHand } from './evaluate.js';
@@ -21,8 +21,10 @@ export function rankDiscards(view, style, ctx = buildContext(view), melds = ctx.
   const { risk, threats } = riskTable(ctx);
   const memo = new Map();
   const list = [];
+  const isLack = (k) => suitOf(k) === ctx.lack;
+  const must = hand.some((n, k) => n && isLack(k)); // 血战：先打缺门
   for (let k = 0; k < KINDS; k++) {
-    if (!hand[k]) continue;
+    if (!hand[k] || (must && !isLack(k))) continue;
     const e = evaluateHand(without(hand, k), melds, ctx, style, memo);
     list.push({ kind: k, ...e, risk: risk[k], score: e.ev - style.caution * risk[k] + tieBreak(k, ctx) });
   }
@@ -41,6 +43,7 @@ function explainDiscard(pick, list, ctx, threats) {
   const attack = list.reduce((a, b) => (b.ev > a.ev ? b : a));
   const threat = threats.reduce((a, b) => (b.tenpai * b.loss > a.tenpai * a.loss ? b : a));
   const tile = nameOf(pick.kind);
+  if (suitOf(pick.kind) === ctx.lack) return `先打光缺门，${tile}早走早好`;
   if (attack.kind !== pick.kind && attack.risk - pick.risk > 0.8 && pick.ev < attack.ev * 0.9) {
     const fold = pick.shanten > attack.shanten;
     return fold
@@ -69,6 +72,7 @@ export function decideTurn(view, style = STYLES.balanced) {
   if (hu) return result(hu, '能胡就胡，落袋为安');
 
   const ctx = buildContext(view);
+  const { kongPay } = ctx.rule;
   const { list, threats } = rankDiscards(view, style, ctx);
   const pick = list[0];
 
@@ -80,7 +84,8 @@ export function decideTurn(view, style = STYLES.balanced) {
       ? [...ctx.melds, { type: 'angang', kind: a.kind }]
       : ctx.melds.map((m) => (m.type === 'peng' && m.kind === a.kind ? { ...m, type: 'bugang' } : m));
     const e = evaluateHand(counts, melds, ctx, style);
-    const gain = own ? 3 * KONG_PAY.angang : 3 * KONG_PAY.bugang;
+    const gain = ctx.rivals.length * kongPay[a.type];
+    // 抢杠在哪种玩法里都算，只能自摸的玩法也不例外
     const robbed = own ? 0 : style.caution * threats.reduce((s, t) => s + t.tenpai * t.hit[a.kind] * t.loss, 0);
     const danger = threats.reduce((s, t) => Math.max(s, t.tenpai), 0);
     const folding = pick.shanten >= 2 && danger > 0.55;
@@ -108,7 +113,7 @@ export function rankCalls(view, style, ctx = buildContext(view)) {
       const melds = [...ctx.melds, { type: 'minggang', kind: called }];
       const e = evaluateHand(without(ctx.hand, called, called, called), melds, ctx, style);
       // 杠了会倒退向听就不划算
-      list.push({ action: a, ...e, score: e.shanten > stay.shanten ? -Infinity : e.ev + KONG_PAY.minggang });
+      list.push({ action: a, ...e, score: e.shanten > stay.shanten ? -Infinity : e.ev + ctx.rule.kongPay.minggang });
     } else {
       const used = a.type === 'peng' ? [called, called] : [a.kind, a.kind + 1, a.kind + 2].filter((k) => k !== called);
       const melds = [...ctx.melds, { type: a.type, kind: a.kind }];
@@ -141,5 +146,40 @@ export function decideClaim(view, style = STYLES.balanced) {
   return result(actions.find((a) => a.type === 'pass'), why, { shanten: stay.shanten, route: stay.route });
 }
 
-export const decide = (view, style) => (view.phase === 'claim' ? decideClaim : decideTurn)(view, style);
+/** 换三张：比较每门里最弱的三张，看交出去后剩下的牌有多好 */
+export function decideExchange(view, style = STYLES.balanced) {
+  const counts = new Array(KINDS).fill(0);
+  for (const t of view.hand) counts[kindOf(t)]++;
+  // 每张牌的用处：同张和相邻的牌越多越有用
+  const worth = (k) => {
+    const near = (d) => (Math.floor((k + d) / 9) === suitOf(k) && k + d >= 0 ? counts[k + d] : 0);
+    return (counts[k] - 1) * 3 + (counts[k] >= 3 ? 6 : 0) + (near(-1) + near(1)) * 2 + near(-2) + near(2) - (isYaochu(k) ? 0.5 : 0);
+  };
+  let best = null;
+  for (const suit of [0, 1, 2]) {
+    const own = view.hand.filter((t) => suitOf(kindOf(t)) === suit).sort((a, b) => worth(kindOf(a)) - worth(kindOf(b)));
+    if (own.length < 3) continue;
+    const tiles = own.slice(0, 3);
+    // 张数越少越该走，方便定缺
+    const cost = tiles.reduce((s, t) => s + worth(kindOf(t)), 0) + own.length * 2.5;
+    if (!best || cost < best.cost) best = { suit, tiles, cost, count: own.length };
+  }
+  if (!canExchange(view.hand, best.tiles)) throw new Error('换三张选择有误');
+  return result({ type: 'exchange', tiles: best.tiles }, `${'万筒条'[best.suit]}子只有 ${best.count} 张，送走最没用的三张`, { style: style.id });
+}
+
+/** 定缺：缺哪门后剩下的牌最好，就缺哪门 */
+export function decideLack(view, style = STYLES.balanced) {
+  const ctx = buildContext(view);
+  const options = [0, 1, 2].map((suit) => {
+    const count = view.hand.filter((t) => suitOf(kindOf(t)) === suit).length;
+    const e = evaluateHand(ctx.hand, ctx.melds, { ...ctx, lack: suit }, style);
+    return { suit, count, score: e.shanten * 10 - e.ev * 0.1 + count * 2 };
+  }).sort((a, b) => a.score - b.score);
+  const { suit, count } = options[0];
+  return result({ type: 'lack', suit }, count ? `${'万筒条'[suit]}子只有 ${count} 张，最弱，定它` : `手里没有${'万筒条'[suit]}子，天然缺门`);
+}
+
+const DECIDERS = { exchange: decideExchange, lack: decideLack, claim: decideClaim, act: decideTurn };
+export const decide = (view, style) => DECIDERS[view.phase](view, style);
 

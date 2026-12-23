@@ -1,19 +1,30 @@
 // 把 docs/playbook.md 和当前局面拼成大模型的提示词。服务端调用，前后端共用。
+import { RULES } from '../engine/rules.js';
 import { WIND_NAMES, kindOf, nameOf } from '../engine/tiles.js';
 import { describeAction } from '../engine/round.js';
 import { buildContext } from './context.js';
 import { riskTable, tenpaiChance } from './danger.js';
 import { rankCalls, rankDiscards, riskText, shantenText } from './local.js';
 
-const RELATION = ['自己', '下家', '对家', '上家'];
+const relation = (d, n) => (n === 2 ? ['自己', '对手'] : ['自己', '下家', '对家', '上家'])[d];
 const list = (kinds) => (kinds.length ? kinds.map(nameOf).join(' ') : '无');
 const pct = (x) => `${Math.round(x * 100)}%`;
 
-export function systemPrompt(playbook) {
-  return `你是一名麻将选手，正在打一局四人麻将。规则和打法以下面这份《麻将玩法与思路》为准。
+/** 从 docs/modes.md 取出某个玩法的一节 */
+export function modeSection(modes, rules) {
+  const title = `## ${RULES[rules].name}`;
+  const from = modes.indexOf(`${title}\n`);
+  if (from < 0) return '';
+  const to = modes.indexOf('\n## ', from + title.length);
+  return modes.slice(from, to < 0 ? undefined : to).trim();
+}
+
+/** section 是本局玩法的专门规则；大众麻将没有 */
+export function systemPrompt(playbook, section = '') {
+  return `你是一名麻将选手。规则和打法以下面这份《麻将玩法与思路》为准。
 
 ${playbook}
-
+${section ? `\n---\n\n本局打的是下面这种玩法。与上文冲突时，以这一节为准。\n\n${section}\n` : ''}
 ---
 
 ## 你的任务
@@ -61,23 +72,25 @@ export function analysedActions(view, style) {
 export function statePrompt(view, style, options) {
   const ctx = buildContext(view);
   const { seat } = view;
-  const wind = (s) => WIND_NAMES[(s - view.dealer + 4) % 4];
+  const n = view.players.length;
+  const wind = (s) => WIND_NAMES[(s - view.dealer + n) % n];
+  const lack = (s) => (view.players[s].lack >= 0 ? `，缺${'万筒条'[view.players[s].lack]}` : '');
   const lines = [
     `你的牌风：${style.name}（${style.idea}）。`,
-    `${WIND_NAMES[view.roundWind]}风圈，你是${wind(seat)}家${seat === view.dealer ? '（庄家）' : ''}，第 ${ctx.turn} 巡，牌墙剩 ${view.remaining} 张。`,
+    `${ctx.rule.name}，${WIND_NAMES[view.roundWind]}风圈，你是${wind(seat)}家${seat === view.dealer ? '（庄家）' : ''}${lack(seat)}，第 ${ctx.turn} 巡，牌墙剩 ${view.remaining} 张。`,
     `你的手牌：${list(view.hand.map(kindOf))}${view.drawn !== null ? `（刚摸到 ${nameOf(kindOf(view.drawn))}）` : ''}`,
   ];
-  for (let i = 0; i < 4; i++) {
-    const s = (seat + i) % 4;
+  for (let i = 0; i < n; i++) {
+    const s = (seat + i) % n;
     const p = view.players[s];
     const melds = p.melds.map((m) => describeAction(m)).join('；') || '无';
     const pond = p.discards.map((d) => nameOf(kindOf(d.tile)) + (d.fromDraw ? '' : '*')).join(' ') || '无';
-    const threat = i ? `，估计听牌 ${pct(tenpaiChance(ctx, s))}` : '';
-    lines.push(`${RELATION[i]}（${wind(s)}${s === view.dealer ? '，庄' : ''}，${view.scores[s]} 分${threat}）副露：${melds}。弃牌：${pond}`);
+    const threat = p.won ? '，已胡离场' : i ? `，估计听牌 ${pct(tenpaiChance(ctx, s))}` : '';
+    lines.push(`${relation(i, n)}（${wind(s)}${s === view.dealer ? '，庄' : ''}${lack(s)}，${view.scores[s]} 分${threat}）副露：${melds}。弃牌：${pond}`);
   }
   lines.push('（弃牌带 * 是从手里换出的，不带是摸什么打什么。）');
   if (view.phase === 'claim') {
-    const from = RELATION[(view.last.seat - seat + 4) % 4];
+    const from = relation((view.last.seat - seat + n) % n, n);
     lines.push(`${from}${view.last.rob ? '补杠' : '打出'} ${nameOf(kindOf(view.last.tile))}，轮到你表态。`);
   } else {
     lines.push('轮到你出牌。');

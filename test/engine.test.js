@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countsOf, kindOf, makeRng, nameOf, parseKinds, toCounts } from '../src/engine/tiles.js';
+import { ZHONG, countsOf, kindOf, makeRng, nameOf, parseKinds, suitOf, toCounts } from '../src/engine/tiles.js';
 import { shanten, shantenPairs, shantenStandard, waitsOf } from '../src/engine/shanten.js';
-import { scoreHand, settleWin, unitOf } from '../src/engine/score.js';
+import { scoreHand, scoreHongzhong, scoreSichuan, unitOf } from '../src/engine/score.js';
+import { RULES, isBird, settleWin } from '../src/engine/rules.js';
 import { Round } from '../src/engine/round.js';
 import { Match, START_SCORE } from '../src/engine/match.js';
 
@@ -103,11 +104,19 @@ test('番种', () => {
 });
 
 test('算分：点炮独付三份、自摸各付一份、庄家翻倍', () => {
-  assert.deepEqual([0, 1, 2, 6, 9].map(unitOf), [2, 4, 8, 128, 128]);
-  assert.deepEqual(settleWin({ winner: 1, loser: 2, dealer: 0, fan: 1 }), [0, 12, -12, 0]);
-  assert.deepEqual(settleWin({ winner: 1, loser: 0, dealer: 0, fan: 1 }), [-24, 24, 0, 0]);
-  assert.deepEqual(settleWin({ winner: 1, dealer: 0, fan: 1 }), [-8, 16, -4, -4]);
-  assert.deepEqual(settleWin({ winner: 0, dealer: 0, fan: 1 }), [24, -8, -8, -8]);
+  assert.deepEqual([0, 1, 2, 6, 9].map((f) => unitOf(f)), [2, 4, 8, 128, 128]);
+  const { classic, sichuan, hongzhong, duel } = RULES;
+  const all = [0, 1, 2, 3];
+  assert.deepEqual(settleWin(classic, { winner: 1, loser: 2, dealer: 0, fan: 1, payers: all }), [0, 12, -12, 0]);
+  assert.deepEqual(settleWin(classic, { winner: 1, loser: 0, dealer: 0, fan: 1, payers: all }), [-24, 24, 0, 0]);
+  assert.deepEqual(settleWin(classic, { winner: 1, dealer: 0, fan: 1, payers: [0, 2, 3] }), [-8, 16, -4, -4]);
+  assert.deepEqual(settleWin(classic, { winner: 0, dealer: 0, fan: 1, payers: [1, 2, 3] }), [24, -8, -8, -8]);
+  assert.deepEqual(settleWin(sichuan, { winner: 1, loser: 2, dealer: 1, fan: 2, payers: all }), [0, 8, -8, 0]);
+  assert.deepEqual(settleWin(sichuan, { winner: 1, dealer: 1, fan: 9, payers: [3] }), [0, 64, 0, -64]);
+  assert.deepEqual(settleWin(hongzhong, { winner: 1, dealer: 1, fan: 0, payers: [0, 2, 3], birds: 2 }), [-6, 18, -6, -6]);
+  assert.deepEqual(settleWin(duel, { winner: 0, loser: 1, dealer: 1, fan: 0, payers: [1] }), [2, -2]);
+  assert.deepEqual(parseKinds('159m5p9s5z').map(isBird), [true, true, true, true, true, true]);
+  assert.equal(isBird(parseKinds('2m')[0]), false);
 });
 
 /** 按指定手牌拼出牌墙：hands 从庄家开始，draws 为之后依次摸的牌 */
@@ -206,29 +215,41 @@ test('视角不泄露别人的手牌与牌墙', () => {
   assert.ok(!text.includes('"drawn":' + r.seats[0].drawn));
 });
 
-test('随机打 300 局：牌数守恒、分数守恒、能正常结束，存档可续', () => {
+/** 换三张：随便挑一门够三张的 */
+function anyThree(hand) {
+  for (const suit of [0, 1, 2]) {
+    const own = hand.filter((t) => suitOf(kindOf(t)) === suit);
+    if (own.length >= 3) return own.slice(0, 3);
+  }
+  throw new Error('不可能');
+}
+
+for (const rules of Object.keys(RULES)) test(`随机打 200 局${RULES[rules].name}：牌数守恒、分数守恒、能正常结束，存档可续`, () => {
   const rng = makeRng(11);
   let wins = 0;
-  for (let g = 0; g < 300; g++) {
-    let r = new Round({ dealer: g % 4, roundWind: 0, rng });
+  for (let g = 0; g < 200; g++) {
+    let r = new Round({ rules, dealer: g % RULES[rules].players, roundWind: 0, rng });
+    const size = r.wall.length;
+    assert.equal(size, { classic: 136, sichuan: 108, hongzhong: 112, duel: 64 }[rules]);
     for (let steps = 0; r.phase !== 'over'; steps++) {
       assert.ok(steps < 1000);
       const seats = r.pendingSeats();
       assert.ok(seats.length);
       const seat = seats[Math.floor(rng() * seats.length)];
       const acts = r.legalActions(seat);
-      r.act(seat, acts.find((a) => a.type === 'hu') ?? acts[Math.floor(rng() * acts.length)]);
+      const pick = acts.find((a) => a.type === 'hu') ?? acts[Math.floor(rng() * acts.length)];
+      r.act(seat, pick.type === 'exchange' ? { ...pick, tiles: anyThree(r.seats[seat].hand) } : pick);
       if (steps % 40 === 0) r = Round.restore(JSON.parse(JSON.stringify(r)));
       assert.equal(r.deltas.reduce((a, b) => a + b), 0);
-      const seen = new Set(r.wall.slice(r.head, r.tail));
+      const seen = new Set([...r.wall.slice(r.head, r.tail), ...(r.wins[0]?.birds ?? [])]);
       for (const s of r.seats) {
         for (const t of s.hand) seen.add(t);
         for (const m of s.melds) for (const t of m.tiles) seen.add(t);
         for (const d of s.discards) if (!d.claimed) seen.add(d.tile);
       }
-      assert.equal(seen.size, 136);
+      assert.equal(seen.size, size);
     }
-    if (r.result.type === 'hu') wins++;
+    wins += r.wins.length;
   }
   assert.ok(wins > 0);
 });
@@ -236,7 +257,7 @@ test('随机打 300 局：牌数守恒、分数守恒、能正常结束，存档
 test('坐庄：庄家胡连庄，其余轮庄，打满圈数结束', () => {
   const m = new Match({ circles: 2, seed: 5 });
   const first = m.dealer;
-  const fake = (result, deltas = [0, 0, 0, 0]) => { m.startRound(); m.round.result = result; m.round.deltas = deltas; m.settle(); };
+  const fake = (result) => { m.startRound(); m.round.result = result; m.settle(); };
   fake({ type: 'hu', winner: first });
   assert.equal(m.dealer, first);
   assert.equal(m.streak, 1);
@@ -246,4 +267,132 @@ test('坐庄：庄家胡连庄，其余轮庄，打满圈数结束', () => {
   for (let i = 0; i < 4; i++) fake({ type: 'draw' });
   assert.ok(m.over);
   assert.deepEqual(m.scores, [START_SCORE, START_SCORE, START_SCORE, START_SCORE]);
+});
+
+test('癞子向听：与枚举替换逐一对照', () => {
+  const rng = makeRng(5);
+  for (let n = 0; n < 60; n++) {
+    // 两副露，7 张：5 张万子加 2 张癞子，枚举癞子能顶的全部组合
+    const pool = Array.from({ length: 36 }, (_, i) => i);
+    const base = countsOf([]);
+    for (let i = 0; i < 5; i++) base[kindOf(pool.splice(Math.floor(rng() * pool.length), 1)[0])]++;
+    const hand = base.slice();
+    hand[ZHONG] = 2;
+    let best = 9;
+    for (let a = 0; a < 27; a++) for (let b = a; b < 27; b++) {
+      const d = base.slice(); d[a]++; d[b]++;
+      best = Math.min(best, shantenStandard(d, 2));
+    }
+    assert.equal(shantenStandard(hand, 2, ZHONG), best, JSON.stringify(base.slice(0, 9)));
+  }
+  assert.equal(shantenPairs(c('1122m3344p556s555z'), ZHONG), -1);
+  assert.equal(shantenPairs(c('112233m44p5s5555z'), ZHONG), 0, '单张不够时癞子要两张凑一对');
+});
+
+test('血战番种', () => {
+  const s = (hand, extra = {}) => scoreSichuan({ counts: c(hand), melds: [], selfDraw: false, ...extra });
+  const fans = (r) => r.fans.map((f) => f.name).sort();
+  assert.deepEqual(s('123m456m789m123p55p'), { fan: 0, fans: [] });
+  assert.equal(s('123m456m789m123p55p', { lack: 1 }), null, '手里有缺门不能胡');
+  assert.deepEqual(fans(s('111m333m555p777p99p')), ['对对胡']);
+  assert.deepEqual(s('1111m2233m4455m66m').fan, 5, '清一色七对带根');
+  assert.deepEqual(fans(s('1111m3344p5566p77p', { selfDraw: true })), ['七对', '根', '自摸'].sort());
+  assert.deepEqual(fans(s('123m789m111p999p99m')), ['带幺九']);
+  const hook = s('55p', { melds: [meld('peng', '1m'), meld('minggang', '3m'), meld('peng', '7p'), meld('peng', '9p')] });
+  assert.deepEqual(fans(hook), ['对对胡', '根', '金钩钓'].sort());
+});
+
+test('红中番种', () => {
+  const s = (hand, extra = {}) => scoreHongzhong({ counts: c(hand), melds: [], selfDraw: true, ...extra });
+  const fans = (r) => r.fans.map((f) => f.name).sort();
+  assert.deepEqual(fans(s('123m456m789p123s55s')), ['素胡']);
+  assert.deepEqual(fans(s('123m456m789p12s5s55z')), []);
+  assert.deepEqual(fans(s('147m258p369s15s5555z'.replace('15s', '1m'))), ['四红中']);
+  assert.deepEqual(fans(s('1122m3344p5566s75z'.replace('75z', '7s5z'))), ['七对']);
+  assert.equal(s('147m258p369s12s555z'), null);
+});
+
+test('血战：换三张方向正确、定缺必须先打、胡后继续、一炮多响', () => {
+  const r = new Round({ rules: 'sichuan', rng: makeRng(31) });
+  assert.equal(r.phase, 'exchange');
+  const given = r.seats.map((s) => anyThree(s.hand));
+  assert.throws(() => r.act(0, { type: 'exchange', tiles: r.seats[1].hand.slice(0, 3) }));
+  assert.throws(() => r.act(0, { type: 'exchange', tiles: [given[0][0], given[0][0], given[0][1]] }));
+  given.forEach((tiles, s) => r.act(s, { type: 'exchange', tiles }));
+  for (let s = 0; s < 4; s++) for (const t of given[s]) assert.ok(r.seats[(s + r.swap.dir) % 4].hand.includes(t));
+  assert.equal(r.phase, 'lack');
+  for (let s = 0; s < 4; s++) r.act(s, { type: 'lack', suit: suitOf(kindOf(r.seats[s].hand[0])) });
+  assert.equal(r.phase, 'act');
+  assert.ok(r.legalActions(r.turn).filter((a) => a.type === 'discard').every((a) => suitOf(kindOf(a.tile)) === r.seats[r.turn].lack));
+
+  // 一炮双响：座位 1、3 都听一四万
+  const wall = stackedWall(['147m258p147p2589p', '23m456m789m11199p', '258s369s147s2369s', '23m456m789m33388p'], '3p').filter((t) => kindOf(t) < 27);
+  const b = Round.restore({ ...new Round({ rules: 'sichuan', wall, rng: makeRng(1) }), phase: 'act' });
+  b.seats.forEach((s) => { s.lack = 2; });
+  b.choices = null;
+  b.draw(0);
+  b.act(0, { type: 'discard', tile: tileIn(b, 0, '1m') });
+  b.act(1, { type: 'hu' });
+  assert.equal(b.phase, 'claim', '还要等座位 3');
+  b.act(3, { type: 'hu' });
+  assert.deepEqual(b.wins.map((w) => w.winner), [1, 3]);
+  assert.equal(b.phase, 'act');
+  assert.equal(b.turn, 0, '从最后一个胡的人往下轮');
+  assert.deepEqual(b.alive(), [0, 2]);
+});
+
+test('血战流局：花猪、大叫、退税', () => {
+  const r = new Round({ rules: 'sichuan', rng: makeRng(2) });
+  const ids = (text) => { const used = new Map(); return parseKinds(text).map((k) => { const n = used.get(k) ?? 0; used.set(k, n + 1); return k * 4 + n; }); };
+  r.seats[0].hand = ids('123456789m1119p'); // 听九筒
+  r.seats[1].hand = ids('147m258m369m1479p'); // 没听
+  r.seats[2].hand = ids('123456789m12p1s2s'); // 花猪
+  r.seats[3].won = { order: 1 };
+  r.seats.forEach((s) => { s.lack = 2; });
+  r.phase = 'act';
+  r.payKong(1, [0, 2], 'angang');
+  r.head = r.tail;
+  r.draw(0);
+  assert.equal(r.result.type, 'blood');
+  assert.deepEqual(r.result.settle, [
+    { from: 2, to: 0, amount: 64, why: '花猪' },
+    { from: 2, to: 1, amount: 64, why: '花猪' },
+    { from: 1, to: 0, amount: 2, why: '大叫' },
+    { from: 1, to: 0, amount: 4, why: '退税' },
+    { from: 1, to: 2, amount: 4, why: '退税' },
+  ]);
+  assert.deepEqual(r.deltas, [66, 62, -128, 0]);
+});
+
+test('红中：不能点炮、不能碰红中、胡牌抓鸟', () => {
+  const rng = makeRng(3);
+  let checked = 0;
+  for (let g = 0; g < 60; g++) {
+    const r = new Round({ rules: 'hongzhong', rng });
+    while (r.phase !== 'over') {
+      const seat = r.pendingSeats()[0];
+      const acts = r.legalActions(seat);
+      if (r.phase === 'claim' && !r.last.rob) {
+        assert.ok(acts.every((a) => a.type !== 'hu' && a.type !== 'chi'));
+        if (kindOf(r.last.tile) === ZHONG) assert.fail('红中不能碰杠');
+      }
+      r.act(seat, acts.find((a) => a.type === 'hu') ?? acts.at(-1));
+    }
+    if (r.result.type === 'hu') { checked++; assert.ok(r.result.birds.length <= 4); }
+  }
+  assert.ok(checked > 0);
+});
+
+test('按局数的玩法：打满局数结束，最先胡的人坐庄', () => {
+  const m = new Match({ rules: 'sichuan', circles: 1, seed: 1 });
+  assert.equal(m.total, 4);
+  for (let i = 0; i < 4; i++) {
+    m.startRound();
+    m.round.result = { type: 'blood' };
+    m.round.wins = [{ winner: 2, loser: 1, tile: 5 }, { winner: 3, loser: 2, tile: 6 }];
+    m.settle();
+    assert.equal(m.dealer, 2);
+    assert.equal(m.over, i === 3);
+  }
+  assert.equal(new Match({ rules: 'duel' }).scores.length, 2);
 });

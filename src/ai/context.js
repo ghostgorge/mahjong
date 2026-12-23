@@ -1,7 +1,11 @@
 // 从一家的视角整理出估值需要的公共信息，只用 view 里的可见内容。
+import { RULES } from '../engine/rules.js';
 import { isDragon, isKong, kindOf, meldKinds, suitOf, toCounts, EAST } from '../engine/tiles.js';
 
 export function buildContext(view) {
+  const rule = RULES[view.rules ?? 'classic'];
+  const lack = view.players[view.seat].lack ?? -1;
+  const n = view.players.length;
   const hand = toCounts(view.hand);
   const seen = hand.slice(); // 自己看得到的每种牌张数
   for (const p of view.players) {
@@ -9,16 +13,21 @@ export function buildContext(view) {
     // 被吃碰杠走的牌已经算在副露里
     for (const d of p.discards) if (!d.claimed) seen[kindOf(d.tile)]++;
   }
-  const left = seen.map((n) => Math.max(0, 4 - n));
-  const wind = (seat) => (seat - view.dealer + 4) % 4;
+  const left = seen.map((c, k) => (rule.inPlay(k) ? Math.max(0, 4 - c) : 0));
+  const wind = (seat) => (seat - view.dealer + n) % n;
+  const rivals = view.players.map((_, s) => s).filter((s) => s !== view.seat && !view.players[s].won);
   return {
     view,
+    rule,
+    wild: rule.wild,
+    lack,
+    rivals, // 还在场的对手
     seat: view.seat,
     hand,
     melds: view.players[view.seat].melds,
     left,
     unseen: left.reduce((a, b) => a + b, 0),
-    turnsLeft: view.remaining / 4,
+    turnsLeft: view.remaining / (rivals.length + 1),
     /** 第几巡 */
     turn: 1 + Math.max(...view.players.map((p) => p.discards.length)),
     seatWind: wind(view.seat),
@@ -27,7 +36,7 @@ export function buildContext(view) {
     isDealer: view.seat === view.dealer,
     /** 这种牌成刻时给 seat 带来的番 */
     honorFan(kind, seat = view.seat) {
-      if (kind < EAST) return 0;
+      if (kind < EAST || rule.blood || rule.wild >= 0) return 0;
       if (isDragon(kind)) return 1;
       return (kind === EAST + view.roundWind ? 1 : 0) + (kind === EAST + wind(seat) ? 1 : 0);
     },

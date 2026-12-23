@@ -4,8 +4,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { analysedActions, parseChoice, statePrompt, systemPrompt } from './src/ai/prompt.js';
+import { analysedActions, modeSection, parseChoice, statePrompt, systemPrompt } from './src/ai/prompt.js';
 import { STYLES } from './src/ai/styles.js';
+import { RULES } from './src/engine/rules.js';
 import { sameAction } from './src/engine/round.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
@@ -27,7 +28,7 @@ export function readConfig(env = process.env) {
   };
 }
 
-export async function askModel(config, view, style, playbook) {
+export async function askModel(config, view, style, docs) {
   const options = analysedActions(view, style);
   const res = await fetch(`${config.baseUrl}/chat/completions`, {
     method: 'POST',
@@ -35,7 +36,7 @@ export async function askModel(config, view, style, playbook) {
     body: JSON.stringify({
       model: config.model,
       messages: [
-        { role: 'system', content: systemPrompt(playbook) },
+        { role: 'system', content: systemPrompt(docs.playbook, modeSection(docs.modes, view.rules)) },
         { role: 'user', content: statePrompt(view, style, options) },
       ],
       response_format: { type: 'json_object' },
@@ -89,9 +90,9 @@ export function createApp(config = readConfig()) {
         if (!sameSite(req) || !req.headers['content-type']?.startsWith('application/json')) { json(res, 403, { error: '拒绝跨站请求' }); return; }
         if (!config.apiKey) { json(res, 503, { error: '未配置大模型密钥' }); return; }
         const { view, style } = await readJson(req);
-        if (!STYLES[style] || !view?.actions?.length) { json(res, 400, { error: '请求格式不对' }); return; }
-        const playbook = await readFile(join(ROOT, 'docs/playbook.md'), 'utf8');
-        json(res, 200, await askModel(config, view, STYLES[style], playbook));
+        if (!Object.hasOwn(STYLES, style) || !Object.hasOwn(RULES, view?.rules) || !view.actions?.length) { json(res, 400, { error: '请求格式不对' }); return; }
+        const [playbook, modes] = await Promise.all(['playbook', 'modes'].map((f) => readFile(join(ROOT, `docs/${f}.md`), 'utf8')));
+        json(res, 200, await askModel(config, view, STYLES[style], { playbook, modes }));
         return;
       }
       const file = normalize(path === '/' ? 'index.html' : path.slice(1)).split(sep).join('/');

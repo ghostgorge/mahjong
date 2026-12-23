@@ -16,7 +16,8 @@ export async function llmStatus() {
 }
 
 /** 值不值得问模型：只有一种选择，或能胡时，直接用本地判断 */
-const trivial = (view) => view.actions.some((a) => a.type === 'hu')
+const trivial = (view) => view.phase === 'exchange' || view.phase === 'lack'
+  || view.actions.some((a) => a.type === 'hu')
   || new Set(view.actions.map((a) => (a.type === 'discard' ? `d${a.tile >> 2}` : `${a.type}${a.kind}`))).size < 2;
 
 export async function decideWithLlm(view, style) {

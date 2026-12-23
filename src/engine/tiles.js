@@ -66,8 +66,9 @@ export function makeRng(seed) {
   };
 }
 
-export function shuffledWall(rng) {
-  const wall = Array.from({ length: TILE_COUNT }, (_, i) => i);
+/** 洗好的牌墙。inPlay 决定哪些牌面参与，默认全部。 */
+export function shuffledWall(rng, inPlay = () => true) {
+  const wall = Array.from({ length: TILE_COUNT }, (_, i) => i).filter((id) => inPlay(kindOf(id)));
   for (let i = wall.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [wall[i], wall[j]] = [wall[j], wall[i]];
