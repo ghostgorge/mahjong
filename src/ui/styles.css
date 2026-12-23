@@ -338,6 +338,7 @@ thead th { font-size: 14px; color: #5c5148; }
   .gauge { gap: 6px 14px; padding: 6px 14px; font-size: 15px; }
   #banner .at0 { top: 62%; } #banner .at1 { left: 80%; top: 26%; } #banner .at2 { top: 24%; } #banner .at3 { left: 20%; top: 26%; }
 }
+@media (orientation: portrait) and (min-width: 600px) { #hand { --w: min(66px, (100vw - 80px) / 14.4); flex-wrap: nowrap; } } /* 平板竖放：一行排完 */
 /* 矮屏：手机横放 */
 @media (orientation: landscape) and (max-height: 520px) {
   .bar { padding-block: 4px; } .info { flex-direction: column; gap: 0; padding: 3px 12px; border-radius: 14px; } .info b { font-size: 20px; } .info span { font-size: 13px; }
