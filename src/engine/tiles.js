@@ -21,8 +21,23 @@ export const isYaochu = (kind) => kind >= 27 || kind % 9 === 0 || kind % 9 === 8
 
 export const YAOCHU = Array.from({ length: KINDS }, (_, k) => k).filter(isYaochu);
 
+/** 花牌只在单人玩法里出现：34-37 春夏秋冬，38-41 梅兰竹菊 */
+export const FLOWERS = '春夏秋冬梅兰竹菊';
+export const ALL_FACES = KINDS + FLOWERS.length;
+
 export const nameOf = (kind) =>
-  kind < 27 ? NUMERALS[kind % 9] + SUITS[suitOf(kind)] : HONORS[kind - 27];
+  kind < 27 ? NUMERALS[kind % 9] + SUITS[suitOf(kind)] : kind < KINDS ? HONORS[kind - 27] : FLOWERS[kind - KINDS];
+
+/** 单人玩法里能否配对：四季互配，四君子互配，其余要完全相同 */
+export const matchKey = (kind) => (kind < KINDS ? kind : kind < KINDS + 4 ? KINDS : KINDS + 4);
+
+export function shuffle(list, rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
 
 export function toCounts(ids) {
   const c = new Array(KINDS).fill(0);
@@ -69,9 +84,5 @@ export function makeRng(seed) {
 /** 洗好的牌墙。inPlay 决定哪些牌面参与，默认全部。 */
 export function shuffledWall(rng, inPlay = () => true) {
   const wall = Array.from({ length: TILE_COUNT }, (_, i) => i).filter((id) => inPlay(kindOf(id)));
-  for (let i = wall.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [wall[i], wall[j]] = [wall[j], wall[i]];
-  }
-  return wall;
+  return shuffle(wall, rng);
 }
