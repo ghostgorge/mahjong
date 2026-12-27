@@ -1,8 +1,9 @@
 // 各种弹窗：开局、选关、设置、战绩、玩法文档。
 import { RULES } from '../engine/rules.js';
 import { STYLES } from '../ai/styles.js';
-import { llmStatus } from '../ai/llm.js';
+import { LLM, llmStatus } from '../ai/llm.js';
 import { LAYOUTS } from '../solo/layouts.js';
+import { loadDoc } from './docs.js';
 import { esc, renderMarkdown } from './markdown.js';
 import { avatar, CAST } from './avatars.js';
 import { icon, sheet, starRow, clock } from './kit.js';
@@ -37,7 +38,7 @@ export function openSetup(app, mode) {
       <div class="foes">${seats.map(foe).join('')}</div>
       <div class="fields">
         <label>打多久<select data-length>${lengths.map(([v, t]) => option(v, t, prefs.circles)).join('')}</select></label>
-        <label>对手由谁控制<select data-brain>${option('local', '本地 AI', prefs.brain)}${option('llm', '大模型', prefs.brain)}</select></label>
+        ${LLM ? `<label>对手由谁控制<select data-brain>${option('local', '本地 AI', prefs.brain)}${option('llm', '大模型', prefs.brain)}</select></label>` : ''}
       </div>
       <p class="note" data-note></p>
       <div class="row"><button type="button" data-do="rules">${icon('book')}完整规则</button>${saves[mode] ? '<button type="button" data-do="resume">继续上次</button>' : ''}<button type="button" class="main" data-do="go">开局</button></div>`,
@@ -48,6 +49,7 @@ export function openSetup(app, mode) {
     },
   });
   const note = () => {
+    if (!LLM) return;
     el.querySelector('[data-note]').textContent = prefs.brain !== 'llm' ? ''
       : status.available ? `以玩法文档作为提示词，由 ${status.model} 出牌，每手约一两秒；没响应时本地 AI 代打。`
         : status.reachable ? '本地服务还没有配置密钥，设置方法见项目 README。未配置时由本地 AI 控制。'
@@ -65,7 +67,7 @@ export function openSetup(app, mode) {
     savePrefs();
     note();
   });
-  llmStatus().then((s) => { status = s; note(); });
+  if (LLM) llmStatus().then((s) => { status = s; note(); });
 }
 
 // ---------- 选关 ----------
@@ -160,22 +162,12 @@ export function openRecords() {
 
 // ---------- 玩法文档 ----------
 
-const docs = {};
-async function load(name) {
-  if (!docs[name]) {
-    const res = await fetch(`docs/${name}.md`);
-    if (!res.ok) throw new Error(res.status);
-    docs[name] = await res.text();
-  }
-  return docs[name];
-}
-
 export async function openBook(app, mode) {
   const el = sheet({ title: '玩法与思路', cls: 'book', body: '<nav class="scroll"></nav><article><p>正在打开…</p></article>' });
   const nav = el.querySelector('nav');
   const page = el.querySelector('article');
   try {
-    const parts = [renderMarkdown(await load('playbook'), 'a'), renderMarkdown(await load('modes'), 'b')];
+    const parts = [renderMarkdown(await loadDoc('playbook'), 'a'), renderMarkdown(await loadDoc('modes'), 'b')];
     page.innerHTML = parts.map((p) => p.html).join('<hr>');
     const heads = parts.flatMap((p) => p.headings).filter((h) => h.level === 2 && h.text !== '关于商用');
     nav.innerHTML = heads.map((h) => `<button type="button" data-go="${h.id}">${esc(h.text.replace(/^.、/, ''))}</button>`).join('');

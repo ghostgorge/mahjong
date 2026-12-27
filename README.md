@@ -28,6 +28,15 @@ npm start          # 打开 http://localhost:5173
 
 网页部分是纯静态文件，也可以放到任何静态托管上（没有大模型玩家）。用 GitHub Pages 时，在仓库 Settings → Pages 里选 Deploy from a branch、`master`、`/ (root)`；根目录的 `.nojekyll` 要留着，否则游戏里读不到 `docs/`。用 https 访问时会缓存文件，断网也能玩，还能添加到手机桌面。直接双击 `index.html` 打不开，因为浏览器禁止本地文件加载程序模块。
 
+### 发布到哔哩哔哩 Toy
+
+不要上传 GitHub 下载的源码压缩包，里面有 `.md`、`.mjs`、`.sh` 等页面用不到的文件，平台会提示“包含白名单外的文件”。运行 `npm run toy`（需要 python3 和 `pip install fonttools brotli`），会生成两种内容相同的包，选一个上传：
+
+- `dist/quesi-mahjong-toy.zip`：推荐。里面只有一个页面、一个脚本和一个样式文件，玩家再次打开时可以用缓存。
+- `dist/single/index.html`：单文件版。平台规定 `index.html` 不能超过 1 MB，现在是 974 KB，以后加了图片素材就只能用 zip。
+
+Toy 版不联网，去掉了大模型玩家、离线缓存和文档里的商用说明，其余相同。封面和图标在 `docs/toy/`。
+
 ### 开启大模型玩家
 
 在项目根目录建一个 `.env`（已被 git 忽略），重新 `npm start`，开局时把“对手由谁控制”改为“大模型”：
@@ -85,7 +94,7 @@ LLM_API_KEY=你的密钥
 | `src/stage/` | 3D 牌桌：牌、灯光、镜头、粒子，以及把牌局换算成位置的 `arrange.js` |
 | `src/ui/` | 页面、牌面、场景、角色、音乐、战绩 |
 | `server.mjs` | 本地服务，提供网页并转发大模型请求 |
-| `scripts/` | `simulate.mjs` 自对弈统计；`fonts.sh` 重新生成字体子集 |
+| `scripts/` | `simulate.mjs` 自对弈统计；`fonts.sh` 重新生成字体子集；`toy.mjs` 打包 Toy 版 |
 | `test/` | `npm test` |
 
 - 改规则或思路时，先改 `docs/`，再改代码。

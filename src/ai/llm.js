@@ -1,6 +1,9 @@
 // 浏览器端：把决定交给本地服务里的大模型；失败时由本地 AI 代打。
 import { decide } from './local.js';
 
+/** 这个版本能不能选大模型当对手。Toy 包里没有服务端，打包时换成 false */
+export const LLM = true;
+
 const TIMEOUT = 20000;
 
 /** 本地服务是否配置好了大模型。静态托管时没有服务，返回 available: false。 */

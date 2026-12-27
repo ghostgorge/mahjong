@@ -100,5 +100,5 @@ const hot = window.claude?.hot;
 hot?.snapshot?.(snapshot);
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 
-// 装到桌面后可离线打开；托管在 Claude 页面里时不需要
-if ('serviceWorker' in navigator && !window.claude && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+// 装到桌面后可离线打开；托管在 Claude 页面或 Toy 里（没有 manifest）时不需要
+if ('serviceWorker' in navigator && !window.claude && isSecureContext && document.querySelector('link[rel="manifest"]')) navigator.serviceWorker.register('sw.js').catch(() => {});
